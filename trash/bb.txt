@@ -1,0 +1,197 @@
+def bb_atr_breakout_strategy(data: pd.DataFrame, params=None):
+    """
+    Volatility-Driven Bollinger Band Breakout Strategy
+    ====================================================
+    Based on the PyQuantLab blog: "Volatility-Driven Breakouts: Scaling Ethereum Strategy Logic"
+
+    Entry Logic
+    -----------
+    Long  : Close > Upper BB  AND  ATR has risen over the last `atr_diff_period` bars
+    Short : Close < Lower BB  AND  ATR has risen over the last `atr_diff_period` bars
+
+    Exit Logic (checked bar-by-bar inside the trade)
+    -------------------------------------------------
+    Stop Loss  : pct_sl × entry price  (percentage distance from entry)
+    Take Profit: pct_tp × entry price  (percentage distance from entry)
+    Time Exit  : Forced flat after `max_hold` bars if neither SL/TP is triggered
+
+    Costs
+    -----
+    fee + slip applied symmetrically on both entry and exit.
+    Long  entry pays  mid × (1 + cost); exit receives mid × (1 - cost).
+    Short entry receives mid × (1 - cost); exit pays  mid × (1 + cost).
+
+    Parameters (via `params` dict)
+    ------------------------------
+    bb_period       : Bollinger Band lookback window           (default 7)
+    bb_std          : Std-dev multiplier for BB width          (default 1.0)
+    atr_period      : ATR lookback window                      (default 7)
+    atr_diff_period : Bars over which ATR must have risen      (default 3)
+    pct_sl_long     : Stop-loss % of entry price – long        (default 0.01)
+    pct_sl_short    : Stop-loss % of entry price – short       (default 0.01)
+    pct_tp_long     : Take-profit % of entry price – long      (default 0.03)
+    pct_tp_short    : Take-profit % of entry price – short     (default 0.03)
+    pct_revert      : Max favourable pct-change from entry     (default 0.002)
+                      If close is on the profitable side of entry but within
+                      this distance, the trade is closed (false-breakout guard).
+                      E.g. 0.002 → exit long when 0 < (close−entry)/entry ≤ 0.2 %.
+                      Set to 0 to disable.
+    max_hold        : Maximum bars to hold a trade             (default 7)
+    fee             : Exchange/broker fee per side             (default 0.001)
+    slip            : Slippage per side                        (default 0.0005)
+    price_col       : Column name for close prices             (default "Close")
+
+    Returns
+    -------
+    pd.DataFrame : copy of `data` with additional columns:
+        bb_upper, bb_mid, bb_lower, atr_bb, pos
+    """
+    if params is None:
+        params = {}
+
+    df = data.copy()
+    n  = len(df)
+
+    # ── Parameters ────────────────────────────────────────────────────────────
+    bb_period       = int(params.get("bb_period",       7))
+    bb_std          =     params.get("bb_std",           1.0)
+    atr_period      = int(params.get("atr_period",       7))
+    atr_diff_period = int(params.get("atr_diff_period",  3))
+    pct_sl_long     =     params.get("pct_sl_long",      params.get("pct_sl", 0.01))  # SL % of entry price – long
+    pct_sl_short    =     params.get("pct_sl_short",     params.get("pct_sl", 0.01))  # SL % of entry price – short
+    pct_tp_long     =     params.get("pct_tp_long",      params.get("pct_tp", 0.03))  # TP % of entry price – long
+    pct_tp_short    =     params.get("pct_tp_short",     params.get("pct_tp", 0.03))  # TP % of entry price – short
+    pct_revert      =     params.get("pct_revert",       0.02)  # false-breakout reversion guard
+    max_hold        = int(params.get("max_hold",         7))
+    chop_period     = int(params.get("chop_period",      14))   
+    chop_threshold  =     params.get("chop_threshold",   38.2)  
+    
+    
+    # fee             =     params.get("fee",              0.001)
+    # slip            =     params.get("slip",             0.0005)
+    price_col       =     params.get("price_col",        "Close")
+    # cost            = fee + slip          # total half-cost per side
+
+    expiration_date = read_expiration_date()
+
+    # ── Indicator calculation ─────────────────────────────────────────────────
+    close = df[price_col].astype(float)
+    high  = df["High"].astype(float)
+    low   = df["Low"].astype(float)
+
+    # Bollinger Bands  (population std, ddof=0, matching talib default)
+    bb_mid_s   = close.rolling(bb_period).mean()
+    bb_sigma_s = close.rolling(bb_period).std(ddof=0)
+    bb_upper_s = bb_mid_s + bb_std * bb_sigma_s
+    bb_lower_s = bb_mid_s - bb_std * bb_sigma_s
+
+    df["bb_upper"] = bb_upper_s
+    df["bb_mid"]   = bb_mid_s
+    df["bb_lower"] = bb_lower_s
+
+    # ATR — reuse the existing _atr() helper in this file
+    atr_s = _atr(df, period=atr_period)
+    df["atr_bb"] = atr_s
+
+    # Volatility-rising filter: ATR(t) > ATR(t - atr_diff_period)
+    atr_rising_s = atr_s.diff(atr_diff_period) > 0
+
+    # Choppiness Index (CHOP) — measures trending vs. ranging market
+    # Formula: 100 × log10(sum_ATR_n / (HH_n − LL_n)) / log10(n)
+    # Low CHOP (< chop_threshold) → trending; high CHOP (> ~61.8) → choppy
+    atr_true_range = pd.concat([                         # true range per bar
+        high - low,
+        (high - df[price_col].astype(float).shift(1)).abs(),
+        (low  - df[price_col].astype(float).shift(1)).abs(),
+    ], axis=1).max(axis=1)
+    sum_atr_n  = atr_true_range.rolling(chop_period).sum()
+    highest_n  = high.rolling(chop_period).max()
+    lowest_n   = low.rolling(chop_period).min()
+    price_range = (highest_n - lowest_n).replace(0, np.nan)   # avoid div/0
+    chop_s = 100.0 * np.log10(sum_atr_n / price_range) / np.log10(chop_period)
+    df["chop"] = chop_s
+
+    # ── Numpy arrays cho loop nhanh ───────────────────────────────────────────
+    close_v     = close.values
+    high_v      = high.values
+    low_v       = low.values
+    atr_v       = atr_s.values
+    bb_upper_v  = bb_upper_s.values
+    bb_lower_v  = bb_lower_s.values
+    rising_v    = atr_rising_s.values
+
+    # ── Main loop: template pos == 0 / -1 / 1 + thoát khi đáo hạn ────────────
+    pos_list    = [0] * n
+    pos         = 0
+    entry_price = np.nan
+    entry_idx   = -1
+
+    for i in range(n):
+        c_i   = float(close_v[i])
+        atr_i = float(atr_v[i])
+        hi_i  = float(high_v[i])
+        lo_i  = float(low_v[i])
+
+        atr_valid = np.isfinite(atr_i) and atr_i > 0 and bool(rising_v[i])
+
+        # ── Entry / quản lý lệnh theo trạng thái pos ─────────────────────────
+        if pos == 0:
+            # chỉ tìm tín hiệu khi ATR hợp lệ và đang tăng
+            if atr_valid:
+                if c_i > float(bb_upper_v[i]) and c_i < float(bb_upper_v[i] + atr_i):
+                    pos         = 1
+                    entry_price = c_i
+                    entry_idx   = i
+                elif c_i < float(bb_lower_v[i]) and c_i > float(bb_lower_v[i] - atr_i):
+                    pos         = -1
+                    entry_price = c_i
+                    entry_idx   = i
+
+        elif pos == 1:
+            # Long: SL/TP theo % entry + max_hold + false-breakout guard
+            if np.isfinite(entry_price):
+                sl_mid        = entry_price * (1.0 - pct_sl_long)
+                tp_mid        = entry_price * (1.0 + pct_tp_long)
+                bars_in_trade = i - entry_idx
+
+                sl_hit     = lo_i <= sl_mid
+                tp_hit     = hi_i >= tp_mid
+                time_exit  = bars_in_trade >= max_hold
+                revert_exit = (bars_in_trade <= 20) and (c_i >= entry_price * (1.0 + pct_revert))
+
+                if sl_hit or tp_hit or time_exit or revert_exit:
+                    pos         = 0
+                    entry_price = np.nan
+                    entry_idx   = -1
+
+        elif pos == -1:
+            # Short: SL/TP theo % entry + max_hold + false-breakout guard
+            if np.isfinite(entry_price):
+                sl_mid        = entry_price * (1.0 + pct_sl_short)
+                tp_mid        = entry_price * (1.0 - pct_tp_short)
+                bars_in_trade = i - entry_idx
+
+                sl_hit     = hi_i >= sl_mid
+                tp_hit     = lo_i <= tp_mid
+                time_exit  = bars_in_trade >= max_hold
+                revert_exit = (bars_in_trade <= 20) and (c_i <= entry_price * (1.0 - pct_revert))
+
+                if sl_hit or tp_hit or time_exit or revert_exit:
+                    pos         = 0
+                    entry_price = np.nan
+                    entry_idx   = -1
+
+        # ── Thoát khi đáo hạn (14:45, ngày đáo hạn) ───────────────────────────
+        if "Date" in df.columns:
+            curr_dt = df["Date"].iloc[i]
+            if hasattr(curr_dt, "time"):
+                if curr_dt.time() == datetime.time(14, 45) and curr_dt.date() in expiration_date:
+                    pos         = 0
+                    entry_price = np.nan
+                    entry_idx   = -1
+
+        pos_list[i] = pos
+
+    df["pos"] = pos_list
+    return df
+

@@ -1,0 +1,301 @@
+\chapter{Chiến lược LightGBM -- Học máy có giám sát}
+
+\section{Tổng quan}
+
+Chiến lược \code{light\_gbm\_strategy} áp dụng mô hình gradient boosting
+\highlight{LightGBM} để dự đoán xác suất xu hướng tăng/giảm của thị trường,
+từ đó xác định tín hiệu vào lệnh long hoặc short.
+
+Khác với các chiến lược regime-based (HMM, Voting Ensemble, AO Twin-Peaks),
+LightGBM học trực tiếp ánh xạ từ đặc trưng kỹ thuật sang nhãn
+thông qua cơ chế supervised learning, không mô hình hóa cấu trúc ẩn.
+
+\begin{notebox}
+Mặc dù kết quả In-Sample của LightGBM rất ấn tượng
+(Sharpe Ratio 4.18), chiến lược này tồn tại rủi ro
+\textbf{overfitting} đáng lo ngại do bản chất ghi nhớ mạnh
+của gradient boosting trên dữ liệu huấn luyện.
+\end{notebox}
+
+\section{Xây dựng đặc trưng đầu vào}
+
+\subsection{Tiền xử lý giá -- Kalman Filter}
+
+Trước khi tính đặc trưng, giá đóng cửa được làm mượt bằng
+\textbf{Kalman Filter} để loại bỏ nhiễu ngắn hạn:
+
+\[
+\hat{C}_t = \text{KalmanFilter}(C_t)
+\]
+
+Giá lọc \code{close\_filtered} được dùng làm đầu vào cho toàn bộ
+pipeline đặc trưng, giúp các chỉ số kỹ thuật ổn định hơn và ít
+bị ảnh hưởng bởi spike giá tạm thời.
+
+\subsection{Tập đặc trưng (Feature Set)}
+
+Tập đặc trưng gồm 11 biến kỹ thuật, được tính trên \code{close\_filtered}:
+
+\begin{center}
+\begin{tabular}{l l p{0.5\textwidth}}
+\toprule
+\textbf{Feature} & \textbf{Nhóm} & \textbf{Mô tả} \\
+\midrule
+\code{ret\_1}         & Momentum    & Tỷ suất sinh lợi 1 bar \\
+\code{logret\_1}      & Momentum    & Log-return 1 bar \\
+\code{logret\_10}     & Momentum    & Log-return 10 bar \\
+\code{logret\_20}     & Momentum    & Log-return 20 bar \\
+\code{logret\_50}     & Momentum    & Log-return 50 bar \\
+\code{atr\_14}        & Volatility  & Average True Range 14 bar \\
+\code{atrp\_14}       & Volatility  & ATR phần trăm (ATR / giá) \\
+\code{rsi\_14}        & Oscillator  & Relative Strength Index 14 bar \\
+\code{mfi\_14}        & Volume      & Money Flow Index 14 bar \\
+\code{fisher\_14}     & Transform   & Fisher Transform 14 bar \\
+\code{fisher\_trigger\_14} & Transform & Đường trigger của Fisher \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Phân chia tập dữ liệu}
+
+Dữ liệu được chia theo thứ tự thời gian để tránh look-ahead bias:
+
+\[
+\text{Train}: 80\% \text{ đầu} \quad|\quad \text{Test}: 20\% \text{ cuối}
+\]
+
+Không áp dụng cross-validation ngẫu nhiên do tính chất chuỗi thời gian
+-- shuffle sẽ gây rò rỉ thông tin tương lai vào tập huấn luyện.
+
+\section{Mô hình LightGBM}
+
+\subsection{Kiến trúc}
+
+LightGBM (Light Gradient Boosting Machine) xây dựng một ensemble
+các cây quyết định theo phương pháp boosting:
+
+\[
+F_M(x) = \sum_{m=1}^{M} \eta \cdot h_m(x)
+\]
+
+trong đó:
+\begin{itemize}
+    \item $h_m$ là cây quyết định thứ $m$,
+    \item $\eta$ là learning rate,
+    \item $M$ là số cây (iterations).
+\end{itemize}
+
+LightGBM sử dụng kỹ thuật \textbf{leaf-wise growth} thay vì level-wise,
+giúp giảm loss nhanh hơn nhưng cũng tăng nguy cơ overfitting nếu
+không regularize đúng cách.
+
+\subsection{Đầu ra -- Xác suất dự đoán}
+
+Mô hình xuất ra xác suất $p_t \in [0, 1]$ thể hiện khả năng
+thị trường đang trong trạng thái tăng tại bar $t$:
+
+\[
+p_t = P(y_t = \text{long} \mid X_t) = \sigma\bigl(F_M(X_t)\bigr)
+\]
+
+trong đó $\sigma(\cdot)$ là hàm sigmoid.
+
+\section{Logic chiến lược}
+
+\subsection{Tín hiệu vào lệnh}
+
+Dựa trên xác suất $p_t$, chiến lược xác định vị thế:
+
+\[
+\text{pos}_t =
+\begin{cases}
++1 & \text{nếu } p_t > \text{long\_sig} \\
+-1 & \text{nếu } p_t < \text{short\_sig} \\
+\text{pos}_{t-1} & \text{ngược lại (giữ vị thế)}
+\end{cases}
+\]
+
+Tham số tối ưu được chọn:
+\begin{itemize}
+    \item \code{long\_sig = 0.51}: ngưỡng vào long khi xác suất tăng $> 51\%$
+    \item \code{short\_sig = 0.48}: ngưỡng vào short khi xác suất tăng $< 48\%$
+\end{itemize}
+
+Khoảng trống giữa hai ngưỡng $[0.48, 0.51]$ đóng vai trò vùng đệm
+trung lập, hạn chế giao dịch tại vùng tín hiệu không rõ ràng.
+
+\subsection{Xử lý ngày đáo hạn}
+
+Giống các chiến lược khác, tất cả vị thế được reset về 0
+vào lúc 14:45 của các ngày đáo hạn hợp đồng phái sinh.
+
+\section{Feature Importance}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{graphics/lightgbm_top20.png}
+    \caption{Top 20 feature importance của mô hình LightGBM (đo bằng số lần
+    feature được sử dụng để phân nhánh trong toàn bộ ensemble cây).}
+    \label{fig:lgbm_top20}
+\end{figure}
+
+\subsection{Phân tích feature importance}
+
+Ba đặc trưng quan trọng nhất:
+
+\begin{enumerate}
+    \item \textbf{\code{mfi\_14}} (importance $\approx 50$): Money Flow Index
+    dẫn đầu, phản ánh tầm quan trọng của \textbf{dòng tiền} trong việc
+    dự đoán xu hướng. MFI kết hợp cả giá và khối lượng, cung cấp tín hiệu
+    mạnh hơn RSI thuần giá.
+
+    \item \textbf{\code{logret\_20}} (importance $\approx 47$): Log-return 20 bar
+    -- đặc trưng momentum trung hạn. Thị trường thường có tính xu hướng
+    trong khung 20 bar, mô hình đã học được hiệu ứng này.
+
+    \item \textbf{\code{logret\_50}} (importance $\approx 44$): Log-return 50 bar
+    -- xu hướng dài hơn, phù hợp với việc nhận diện các regime tăng/giảm kéo dài.
+\end{enumerate}
+
+Đáng chú ý: \code{logret\_1} có importance thấp nhất ($\approx 1$),
+cho thấy biến động ngắn hạn 1 bar gần như không có giá trị dự báo,
+phù hợp với giả thuyết thị trường hiệu quả ở cấp vi mô.
+
+\section{Kết quả In-Sample}
+
+\begin{figure}[H]
+    \centering
+    \IfFileExists{graphics/lightgbm_is.png}{%
+        \includegraphics[width=\textwidth]{graphics/lightgbm_is.png}%
+    }{%
+        \fbox{\parbox{0.9\textwidth}{\centering\vspace{2cm}
+        \textit{[Hình: Backtest IS -- light\_gbm\_strategy.\\
+        Lưu file dưới dạng \texttt{graphics/lightgbm\_is.png}]}
+        \vspace{2cm}}}%
+    }
+    \caption{Kết quả backtest In-Sample của \code{light\_gbm\_strategy}
+    (\code{long\_sig=0.51}, \code{short\_sig=0.48}).
+    \textit{Trên}: PNL tích lũy -- Sharpe 4.18 (xanh) và 3.48 (cam).
+    \textit{Dưới}: Return tích lũy (Sharpe 4.18), tăng từ 1.0 lên $\sim$4.5 lần.}
+    \label{fig:lgbm_is}
+\end{figure}
+
+\subsection{Chỉ số hiệu suất IS}
+
+\begin{center}
+\begin{tabular}{l r}
+\toprule
+\textbf{Chỉ số} & \textbf{Giá trị} \\
+\midrule
+Sharpe Ratio (tốt nhất)          & 4.18 \\
+Sharpe Ratio (cấu hình thứ hai)  & 3.48 \\
+Margin                           & 28.22 \\
+Maximum Drawdown (MDD)           & 135.4 (8.89\%) \\
+Total Profit                     & 5{,}281.9 \\
+Profit after fee                 & 4{,}453.6 \\
+Profit per trade                 & 3.64 \\
+Trading quantity per day         & 0.92 \\
+Profit per day after fee         & 3.35 \\
+Return                           & 0.55 \\
+Profit per year                  & 839.65 \\
+HitRate                          & 0.52 \\
+HitRate per day                  & 0.60 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Phân tích kết quả IS}
+
+\begin{itemize}
+    \item \textbf{Sharpe Ratio 4.18} là cao nhất trong tất cả các chiến lược
+    đã thử nghiệm, vượt trội so với HMM thuần túy (3.41) và
+    Regime + AO (3.61).
+    \item Return tích lũy đạt $\sim$4.5 lần trong 6 năm (2017--2023),
+    với đường PNL tăng gần như liên tục.
+    \item \textbf{MDD 8.89\%} cao hơn so với chiến lược regime (5.92\%),
+    phản ánh bản chất giao dịch tích cực hơn của LightGBM
+    (0.92 lệnh/ngày so với các chiến lược khác).
+    \item \textbf{HitRate chỉ 0.52}: mặc dù Sharpe rất cao, tỷ lệ thắng
+    gần $50/50$ -- hiệu suất đến từ Profit/Loss ratio chứ không phải
+    từ tần suất thắng lệnh.
+\end{itemize}
+
+\section{Vấn đề Overfitting}
+
+\subsection{Dấu hiệu nhận biết}
+
+Kết quả IS ấn tượng của LightGBM đi kèm với rủi ro overfitting đáng
+lo ngại:
+
+\begin{warningbox}
+LightGBM với leaf-wise growth và tập đặc trưng có tính tự tương quan cao
+(các logret trên nhiều period) có xu hướng \textbf{ghi nhớ noise}
+trong dữ liệu huấn luyện thay vì học được pattern thực sự.
+Sharpe IS 4.18 không đảm bảo hiệu suất tương đương trên Out-of-Sample.
+\end{warningbox}
+
+Các dấu hiệu cụ thể gợi ý overfitting:
+
+\begin{itemize}
+    \item \textbf{Khoảng cách IS--OS lớn}: các mô hình gradient boosting thường
+    suy giảm đáng kể khi ra ngoài tập huấn luyện, đặc biệt trên dữ liệu
+    tài chính không dừng (non-stationary).
+    \item \textbf{Đặc trưng có tương quan cao}: \code{logret\_1}, \code{logret\_10},
+    \code{logret\_20}, \code{logret\_50} đều là các cửa sổ tích lũy của
+    cùng một chuỗi giá, tạo ra multicollinearity mà mô hình dễ khai thác
+    nhưng không có ý nghĩa kinh tế.
+    \item \textbf{HitRate thấp (0.52)}: gần ngưỡng ngẫu nhiên, cho thấy
+    khả năng phân loại định hướng của mô hình không đủ mạnh.
+    \item \textbf{Tần suất giao dịch cao} (0.92 lệnh/ngày): mô hình đổi
+    chiều thường xuyên, dễ bị tổn thất bởi phí giao dịch và slippage
+    ngoài mẫu.
+\end{itemize}
+
+\subsection{Nguyên nhân cấu trúc}
+
+\begin{enumerate}
+    \item \textbf{Học trên dữ liệu không dừng}: thị trường thay đổi chế độ
+    (bull/bear) theo thời gian; mô hình huấn luyện trên 2017--2022 có thể
+    không phản ánh đúng thị trường 2023 trở đi.
+
+    \item \textbf{Label leakage tiềm ẩn}: nếu nhãn được tạo từ giá tương lai
+    (forward-looking), mô hình sẽ học thông tin không có sẵn tại thời điểm giao dịch.
+
+    \item \textbf{Thiếu walk-forward validation}: phân chia cứng 80/20 không
+    phản ánh hiệu suất thực tế theo thời gian; cần walk-forward test
+    với các cửa sổ train/test trượt.
+\end{enumerate}
+
+\subsection{Hướng cải thiện}
+
+\begin{itemize}
+    \item Áp dụng \textbf{walk-forward cross-validation} thay vì phân chia cố định.
+    \item Tăng regularization: giới hạn \code{max\_depth}, \code{num\_leaves},
+    tăng \code{min\_data\_in\_leaf}.
+    \item Giảm đặc trưng tương quan cao: thay thế nhiều \code{logret\_*}
+    bằng một đặc trưng momentum tổng hợp đại diện.
+    \item Kết hợp với tín hiệu regime (HMM) như bộ lọc: chỉ giao dịch
+    khi \code{regime\_pred = 1}, giảm tần suất lệnh và lọc false signal.
+\end{itemize}
+
+\section{So sánh tổng thể các chiến lược}
+
+\begin{center}
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{Chiến lược} & \textbf{Sharpe IS} & \textbf{MDD (\%)} & \textbf{HitRate} & \textbf{Ghi chú} \\
+\midrule
+HMM thuần túy           & 3.41 & -- & -- & Baseline \\
+Regime Voting Ensemble  & 3.50 & -- & 0.65 & HMM + XGBoost \\
+Regime + AO Twin-Peaks  & 3.61 & 5.92 & 0.62 & Tốt nhất regime \\
+\textbf{LightGBM}       & \textbf{4.18} & \textbf{8.89} & \textbf{0.52} & \textbf{Rủi ro overfit} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{conclusionbox}
+LightGBM đạt Sharpe IS cao nhất (4.18) nhưng với các cảnh báo quan trọng:
+MDD lớn hơn, HitRate thấp hơn, và nguy cơ overfitting cao.
+Kết quả Out-of-Sample là thước đo quyết định để đánh giá giá trị thực sự
+của chiến lược này trong môi trường giao dịch thực tế.
+\end{conclusionbox}

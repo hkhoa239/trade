@@ -1,0 +1,482 @@
+\chapter{Regime Detection}
+
+\section{Tổng quan cách tiếp cận}
+
+Trong thực tế, một thách thức lớn của bài toán regime detection là:
+\begin{center}
+\textit{Không tồn tại nhãn (label) "đúng tuyệt đối" cho các chế độ thị trường.}
+\end{center}
+
+Do đó, nghiên cứu này sử dụng phương pháp \highlight{Oracle Labeling} dựa trên logic peak-to-trough / trough-to-peak với ngưỡng phần trăm xác định trước. 
+
+Ý tưởng chính:
+\begin{itemize}
+    \item Nếu giá giảm từ đỉnh một tỷ lệ lớn hơn ngưỡng $\theta$ $\Rightarrow$ xác nhận \bearmarket
+    \item Nếu giá tăng từ đáy một tỷ lệ lớn hơn ngưỡng $\theta$ $\Rightarrow$ xác nhận \bullmarket
+    \item Các vùng xung quanh điểm chuyển regime được gán là \sidewaysmarket\ (neutral) để giảm nhiễu
+\end{itemize}
+
+\section{Xây dựng Dataset}
+
+\subsection{Mục tiêu xây dựng nhãn}
+
+Dataset sau khi xử lý sẽ bao gồm:
+
+\begin{itemize}
+    \item \code{regime\_oracle\_raw} $\in \{-1,0,1\}$
+    \item \code{regime\_oracle} (đã shift tránh look-ahead bias)
+    \item \code{regime\_oracle\_str} $\in \{\text{bull, bear, neutral}\}$
+    \item \code{oracle\_switch\_period} (đánh dấu thời điểm chuyển regime)
+\end{itemize}
+
+Trong đó:
+
+\begin{center}
+\begin{tabular}{cl}
+\toprule
+Giá trị & Ý nghĩa \\
+\midrule
+1 & Bull regime \\
+0 & Neutral regime \\
+-1 & Bear regime \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Thuật toán xác định Regime (Oracle)}
+
+Thuật toán hoạt động trên một \textbf{base timeframe} (ví dụ 1D, 1H, 15min), sau đó ánh xạ lại về dữ liệu gốc.
+
+\begin{algorithm}[H]
+\caption{Oracle Regime Detection}
+\begin{algorithmic}[1]
+\Require Chuỗi giá $P_t$, ngưỡng $\theta$
+\Ensure Nhãn regime $s_t \in \{-1,0,1\}$
+\State Khởi tạo peak và trough ban đầu
+\For{$t = 2$ đến $T$}
+    \If{chưa xác định regime}
+        \If{$P_t \geq trough \cdot (1+\theta)$}
+            \State Xác nhận Bull
+        \ElsIf{$P_t \leq peak \cdot (1-\theta)$}
+            \State Xác nhận Bear
+        \EndIf
+    \ElsIf{đang ở Bull}
+        \If{drawdown $\geq \theta$}
+            \State Chuyển sang Bear
+        \EndIf
+    \ElsIf{đang ở Bear}
+        \If{rebound $\geq \theta$}
+            \State Chuyển sang Bull
+        \EndIf
+    \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\section{Xử lý Multi-Timeframe}
+
+Một điểm mạnh của hệ thống là khả năng:
+
+\begin{itemize}
+    \item Detect regime ở timeframe cao (ví dụ 1D)
+    \item Map lại xuống timeframe thấp (ví dụ 5min)
+\end{itemize}
+
+Quy trình gồm 4 bước:
+
+\begin{enumerate}
+    \item Resample giá về base timeframe
+    \item Chạy thuật toán peak/trough
+    \item Áp dụng neutral buffer quanh điểm chuyển regime
+    \item Shift forward để loại bỏ look-ahead bias
+\end{enumerate}
+
+\begin{notebox}
+Việc shift forward label là cực kỳ quan trọng trong supervised learning. Nếu không, mô hình sẽ học từ thông tin tương lai.
+\end{notebox}
+
+\section{Tránh Look-Ahead Bias}
+
+Giả sử regime được xác nhận tại thời điểm $t$.
+
+Nếu ta gán nhãn ngay tại $t$ thì mô hình đang sử dụng thông tin tương lai.
+
+Do đó, ta thực hiện:
+
+$$
+s_t^{final} = s_{t+k}
+$$
+
+với $k$ là \code{shift\_forward\_periods}.
+
+Điều này đảm bảo:
+
+\begin{itemize}
+    \item Nhãn tại thời điểm $t$ chỉ dùng thông tin đến $t$
+    \item Backtest không bị optimistic bias
+\end{itemize}
+
+\section{Neutral Buffer}
+
+Xung quanh các điểm chuyển regime thường có nhiễu mạnh.
+
+Vì vậy ta định nghĩa vùng đệm:
+
+$$
+[t - b, \; t + b]
+$$
+
+Trong đó:
+\begin{itemize}
+    \item $t$ là thời điểm chuyển regime
+    \item $b$ là \code{buffer\_periods}
+\end{itemize}
+
+Các điểm này được gán về 0 (neutral).
+
+
+
+% \section{Ưu điểm và Hạn chế}
+
+% \subsection{Ưu điểm}
+
+% \begin{itemize}
+%     \item Không phụ thuộc mô hình xác suất
+%     \item Trực quan, dễ kiểm soát bằng threshold
+%     \item Hoạt động tốt với multi-timeframe
+%     \item Phù hợp tạo supervised labels cho ML
+% \end{itemize}
+
+% \subsection{Hạn chế}
+
+% \begin{itemize}
+%     \item Phụ thuộc vào threshold lựa chọn
+%     \item Không xử lý tốt sideways market kéo dài
+%     \item Không phải là phương pháp online (cần đủ dữ liệu để xác nhận regime)
+% \end{itemize}
+
+% \begin{conclusionbox}
+% Oracle labeling đóng vai trò như một "ground-truth approximation" để huấn luyện và đánh giá các mô hình regime detection nâng cao như HMM, MS-AR, LSTM-HMM.
+% \end{conclusionbox}
+
+
+\section{Mô hình phát hiện trạng thái thị trường: HMM--XGBoost Voting Ensemble}
+
+\subsection{Tổng quan}
+
+Em đề xuất một mô hình laiE cho bài toán phát hiện trạng thái thị trường, kết hợp giữa:
+
+\begin{itemize}
+    \item Mô hình Markov Ẩn (Hidden Markov Model -- HMM),
+    \item Bộ phân loại XGBoost,
+    \item Cơ chế hợp nhất dự đoán (Voting Fusion).
+\end{itemize}
+
+Mục tiêu của mô hình là phân loại trạng thái thị trường thành tập nhãn:
+
+\[
+\mathcal{Y} = \{-1, 0, 1\}
+\]
+
+trong đó:
+\begin{itemize}
+    \item $-1$ biểu thị trạng thái \textbf{giảm giá (bear regime)},
+    \item $0$ biểu thị trạng thái \textbf{trung lập (neutral regime)},
+    \item $1$ biểu thị trạng thái \textbf{tăng giá (bull regime)}.
+\end{itemize}
+
+Hệ thống cũng hỗ trợ cấu hình hai trạng thái $\{-1,1\}$.
+
+\subsection{Mô hình Markov Ẩn (HMM)}
+
+Gọi $X_t \in \mathbb{R}^d$ là vector đặc trưng tại thời điểm $t$, và 
+$Z_t \in \{1,\dots,K\}$ là trạng thái ẩn.
+
+HMM mô hình hóa:
+
+\begin{align}
+P(Z_t \mid Z_{t-1}) &= A_{ij}, \\
+P(X_t \mid Z_t = k) &= \mathcal{N}(\mu_k, \Sigma_k).
+\end{align}
+
+Trong đó:
+\begin{itemize}
+    \item $A_{ij}$ là ma trận chuyển trạng thái,
+    \item $(\mu_k, \Sigma_k)$ là tham số phân phối Gaussian của trạng thái $k$.
+\end{itemize}
+
+Tham số được ước lượng bằng thuật toán Kỳ vọng -- Tối đa hóa (Expectation--Maximization).
+
+Do chỉ số trạng thái ẩn của HMM mang tính tùy ý, chúng tôi sử dụng thuật toán Hungarian để tìm ánh xạ tối ưu giữa trạng thái ẩn và nhãn regime thực tế:
+
+\[
+\max_{\pi} \sum_{k}
+\mathbf{1}\{ Z_t = k \land y_t = \pi(k) \}
+\]
+
+trong đó $\pi$ là phép hoán vị ánh xạ trạng thái ẩn sang nhãn regime.
+
+\subsection{Bộ phân loại XGBoost}
+
+Sau khi chuẩn hóa dữ liệu bằng StandardScaler, XGBoost được huấn luyện để học ánh xạ:
+
+\[
+\hat{y}_t = \arg\max_{c \in \mathcal{Y}} 
+P(y=c \mid \tilde{X}_t)
+\]
+
+Hàm mục tiêu tối ưu:
+
+\[
+\mathcal{L} =
+\sum_{t}
+\ell_{\text{mlogloss}}(y_t, \hat{y}_t)
++ \Omega(f)
+\]
+
+trong đó:
+\begin{itemize}
+    \item $\ell_{\text{mlogloss}}$ là hàm mất mát đa lớp,
+    \item $\Omega(f)$ là thành phần regularization kiểm soát độ phức tạp mô hình.
+\end{itemize}
+
+XGBoost có khả năng học các quan hệ phi tuyến và tương tác đặc trưng phức tạp, bổ sung cho cấu trúc chuỗi thời gian do HMM mô hình hóa.
+
+\subsection{Cơ chế Voting}
+
+Gọi:
+\[
+y_t^{(H)} = \text{dự đoán từ HMM}, \quad
+y_t^{(X)} = \text{dự đoán từ XGBoost}.
+\]
+
+Dự đoán cuối cùng của ensemble:
+
+\[
+y_t^{(E)} = \mathcal{V}(y_t^{(H)}, y_t^{(X)}).
+\]
+
+\subsubsection*{Chiến lược thận trọng (Conservative)}
+
+\[
+y_t^{(E)} =
+\begin{cases}
+1 & \text{nếu } y_t^{(H)} = y_t^{(X)} = 1 \\
+-1 & \text{nếu } y_t^{(H)} = y_t^{(X)} = -1 \\
+0 & \text{ngược lại}
+\end{cases}
+\]
+
+Chiến lược này giảm tín hiệu sai và tăng độ tin cậy.
+
+\subsubsection*{Chiến lược linh hoạt (Aggressive)}
+
+\[
+y_t^{(E)} =
+\begin{cases}
+y_t^{(H)} & \text{nếu } y_t^{(H)} = y_t^{(X)} \\
+y_t^{(X)} & \text{nếu } y_t^{(H)} = 0 \\
+y_t^{(H)} & \text{nếu } y_t^{(X)} = 0 \\
+0 & \text{nếu hai mô hình mâu thuẫn mạnh}
+\end{cases}
+\]
+
+Chiến lược này phản ứng nhanh hơn với thay đổi thị trường.
+
+\subsection{Quy trình huấn luyện}
+
+Quy trình huấn luyện gồm các bước:
+
+\begin{enumerate}
+    \item Chuẩn hóa đặc trưng.
+    \item Huấn luyện HMM.
+    \item Căn chỉnh trạng thái ẩn bằng Hungarian matching.
+    \item Huấn luyện XGBoost.
+    \item Kết hợp dự đoán bằng voting.
+\end{enumerate}
+
+\section{Kết quả kiểm định với mô hình HMM thuần túy}
+
+\subsection{Tổng quan}
+
+Phần này trình bày kết quả kiểm định chiến lược khi sử dụng \textbf{duy nhất}
+cột \code{regime\_pred} --- đầu ra trực tiếp từ mô hình HMM --- làm đầu vào
+cho \code{regime\_strategy\_2}, thay vì sử dụng tín hiệu tổng hợp từ cơ chế
+Voting Ensemble HMM--XGBoost.
+
+Cụ thể, tín hiệu regime được xác định bởi:
+
+\[
+\texttt{regime\_pred}_t = \arg\max_{k} P(Z_t = k \mid X_{1:t})
+\]
+
+sau khi căn chỉnh trạng thái ẩn bằng thuật toán Hungarian.
+Giá trị này được đưa trực tiếp vào \code{regime\_strategy\_2}
+mà không qua bước kết hợp với XGBoost.
+
+\subsection{Kết quả In-Sample (IS)}
+
+Tập In-Sample bao gồm dữ liệu từ đầu tập huấn luyện đến cuối năm 2023,
+chiếm khoảng 80\% tổng tập dữ liệu.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{graphics/hmm_regime_is.png}
+    \caption{Đường PNL tích lũy trên tập In-Sample khi sử dụng \code{regime\_pred}
+    từ HMM làm đầu vào cho \code{regime\_strategy\_2}.
+    Đường xanh và cam biểu thị hai phiên bản tham số khác nhau của chiến lược,
+    với Sharpe Ratio lần lượt là 3.41 và 3.21.}
+    \label{fig:hmm_regime_is}
+\end{figure}
+
+Kết quả IS cho thấy chiến lược đạt hiệu quả cao khi được lọc bởi tín hiệu HMM:
+
+\begin{itemize}
+    \item PNL tích lũy tăng trưởng ổn định từ 2017 đến cuối 2023,
+    đạt mức xấp xỉ \textbf{3{,}200 điểm PNL}.
+    \item \textbf{Sharpe Ratio} đạt 3.41 và 3.21 tương ứng với hai cấu hình tham số,
+    phản ánh tỷ suất sinh lợi điều chỉnh rủi ro rất tốt.
+    \item Đường PNL tăng trưởng gần như đơn điệu, ít drawdown kéo dài,
+    cho thấy HMM lọc tốt các giai đoạn bear/neutral và chỉ giữ vị thế trong bull regime.
+\end{itemize}
+
+\subsection{Kết quả Out-of-Sample (OS)}
+
+Tập Out-of-Sample bao gồm dữ liệu từ tháng 9/2023 đến tháng 3/2025,
+là giai đoạn hoàn toàn ngoài tập huấn luyện của mô hình.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{graphics/hmm_regime_os.png}
+    \caption{Đường PNL tích lũy trên tập Out-of-Sample khi sử dụng \code{regime\_pred}
+    từ HMM làm đầu vào cho \code{regime\_strategy\_2}.
+    Đường xanh và cam biểu thị hai phiên bản tham số, với Sharpe Ratio
+    lần lượt đạt 2.12 và 1.91.}
+    \label{fig:hmm_regime_os}
+\end{figure}
+
+Kết quả OS của mô hình HMM thuần túy:
+
+\begin{itemize}
+    \item PNL tích lũy đạt xấp xỉ \textbf{430 điểm PNL} trong khoảng 18 tháng OS.
+    \item \textbf{Sharpe Ratio} đạt 2.12 và 1.91, duy trì ở mức tốt dù thấp hơn IS,
+    phù hợp với kỳ vọng thực tế khi kiểm định ngoài mẫu.
+    \item Đường PNL có xu hướng tăng trưởng liên tục, mặc dù một số
+    giai đoạn cuối năm 2024 có biến động nhẹ.
+\end{itemize}
+
+\begin{notebox}
+Kết quả trên cho thấy \code{regime\_pred} từ HMM là một tín hiệu lọc mạnh
+và có thể được dùng độc lập làm đầu vào cho \code{regime\_strategy\_2},
+đặc biệt khi ưu tiên Sharpe Ratio cao trên tập IS.
+\end{notebox}
+
+\subsection{Đánh giá mô hình}
+
+Trong bối cảnh ứng dụng mô hình vào chiến lược giao dịch thực tế, 
+chúng tôi ưu tiên sử dụng \textbf{Precision} thay vì Balanced Accuracy.
+
+Lý do là vì tín hiệu dự đoán được sử dụng trực tiếp để mở vị thế giao dịch. 
+Khi đó:
+
+\begin{itemize}
+    \item False Positive (FP): Mô hình dự đoán bull/bear nhưng thị trường không thực sự như vậy $\Rightarrow$ vào lệnh sai và chịu thua lỗ.
+    \item False Negative (FN): Mô hình bỏ lỡ cơ hội giao dịch $\Rightarrow$ chi phí cơ hội.
+\end{itemize}
+
+Trong trading, việc vào lệnh sai gây tổn thất tài chính trực tiếp, 
+do đó việc giảm FP quan trọng hơn tối đa hóa recall.
+
+\subsubsection*{Precision cho từng regime}
+
+Precision cho lớp $c$ được định nghĩa:
+
+\[
+\text{Precision}_c =
+\frac{TP_c}{TP_c + FP_c}
+\]
+
+trong đó:
+\begin{itemize}
+    \item $TP_c$: số dự đoán đúng của lớp $c$,
+    \item $FP_c$: số dự đoán sai nhưng được gán vào lớp $c$.
+\end{itemize}
+
+\subsection{Luồng xử lý tổng quát}
+
+\[
+X_t
+\rightarrow
+\text{Scaler}
+\rightarrow
+\begin{cases}
+\text{HMM} \\
+\text{XGBoost}
+\end{cases}
+\rightarrow
+\text{Voting}
+\rightarrow
+y_t^{(E)}
+\]
+
+\section{Kết quả dự đoán regime -- Voting Ensemble trên tập Test}
+
+Phần này trình bày kết quả đánh giá mô hình Voting Ensemble (HMM + XGBoost)
+trên tập dữ liệu kiểm định (20\% cuối của tập dữ liệu).
+
+\subsection{Precision theo từng regime}
+
+Precision được tính riêng cho từng lớp regime:
+
+\[
+\text{Precision}_c = \frac{TP_c}{TP_c + FP_c}
+\]
+
+Kết quả trên tập test:
+
+\begin{center}
+\begin{tabular}{c c}
+\hline
+Regime & Precision \\
+\hline
+-1 (Bear) & 0.5864 \\
+0 (Neutral) & 0.0000 \\
+1 (Bull) & 0.7503 \\
+\hline
+\end{tabular}
+\end{center}
+
+\subsection{Phân tích kết quả}
+
+\textbf{Regime Bull (1)} đạt precision cao nhất (75.03\%).
+Điều này có nghĩa là khi mô hình phát tín hiệu thị trường tăng,
+xác suất dự đoán đúng tương đối cao.
+Kết quả này phù hợp với việc chiến lược giao dịch sử dụng regime
+chủ yếu cho vị thế long.
+
+\medskip
+
+\textbf{Regime Bear (-1)} có precision ở mức trung bình (58.64\%).
+Mặc dù lớn hơn 50\%, độ tin cậy chưa đủ cao để sử dụng trực tiếp
+làm điều kiện vào lệnh short trong chiến lược.
+Do đó, trong thiết kế strategy, regime không được sử dụng
+làm điều kiện bắt buộc cho vị thế short.
+
+
+\subsection{Hàm ý đối với thiết kế chiến lược}
+
+Kết quả precision trên tập test ảnh hưởng trực tiếp đến
+cấu trúc chiến lược giao dịch:
+
+\begin{itemize}
+    \item Chỉ sử dụng regime = 1 làm điều kiện lọc cho vị thế long.
+    \item Không sử dụng regime = -1 cho short do precision thấp.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{graphics/actual_pred.png}
+    \caption{So sánh regime thực tế (trên) và regime dự đoán (dưới) từ Voting Ensemble.
+    Vùng xanh biểu thị Bull regime (1), vùng đỏ biểu thị Bear regime (-1).}
+    \label{fig:regime_comparison}
+\end{figure}

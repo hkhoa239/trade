@@ -1,0 +1,291 @@
+
+    position = []
+    # data['Close_filtered'] = pd.Series(lowpass_filter(data['Close'], params['t1']))
+    data['MFI'] = data['mfi_14']
+ 
+ 
+    y = data[price_col].astype(float)
+    
+    entry_z_long = params.get("entry_z_long", 1.0)
+    entry_z_short = params.get("entry_z_short", -1.0)
+    lookback = params.get("lookback", 252)
+    swing_threshold = params.get("swing_threshold", 0.05)
+    exit_z_long = params.get("exit_z_long", 0.2)
+    exit_z_short = params.get("exit_z_short", 0.2)
+    
+    ma = y.rolling(window=lookback, min_periods=lookback).mean()
+    sd = y.rolling(window=lookback, min_periods=lookback).std(ddof=0)
+    z = (y - ma) / sd
+    data["z"] = z
+    data['sd'] = sd
+    data['ma'] = ma
+    
+    W1 = params.get('W1', 10)
+    W2 = params.get('W2', 20)
+    data['MA_short'] = data['Close'].rolling(window=W1).mean()
+    data['MA_long'] = data['Close'].rolling(window=W2).mean()
+    data['MACD'] = data['MA_short'] - data['MA_long']
+    
+    entry_price = np.nan
+    
+    price = df[price_col].astype(float)
+    
+    fisher = df['fisher_14'].astype(float)
+    
+    prev_price = np.nan
+    pos = 0
+    data['MFI'] = data['mfi_14']
+    data['ADX'] = _adx(data)
+    trough_i = 0
+    peak_i = 0
+    peak_p = df['Close'].values[0]
+    trough_p =df['Close'].values[0]
+    prev_long_profit = 0
+    prev_short_profit = 0
+    short_by_donchian = False
+    take_profit_by_donchian = False
+    donchian_window = params.get("donchian_window", 10)
+    lower = data[price_col].rolling(donchian_window-1).min().shift(1)
+    upper = data[price_col].rolling(donchian_window-1).max().shift(1)
+    actual_regime = 0
+    prev_regime = 0
+    prev_long_price = 0
+    hold_long_loss = 0
+    max_hold_long_loss = 2
+    point = 0
+    long_by_short_profit = False
+    prev_long_by_short_profit = False
+    prev_ma_short = None
+    prev_ma_long = None
+    data['atr_ma'] = data['atr_14'].rolling(window=30).mean()
+    data['volume_ma'] = data['Volume'].rolling(window=20).mean().shift(1)
+    hold_bar = 0
+    max_hold = 12
+    max_hold_in_short_by_regime1 = 20
+    prev_pos = 0
+    bars_since_peak = 0
+    bars_since_peak_max = params.get('bars_since_peak_max', 10)
+
+    regime_confirm_x = params.get("regime_confirm_x", 1.02)  # min rise during bull phase
+    regime1_start_price = np.nan   # price when regime first turned 1
+    in_regime1_block = False       # True once regime has been 1 (survives 0s)
+    short_by_regime1 = False
+    regime1_bar_count = 0
+    min_regime1_bars = params.get("min_regime1_bars", 5)
+    regime1_fast_threshold = params.get("regime1_fast_threshold", 1.02)
+    regime1_fast_start_price = np.nan
+
+    # Track previous regime==1 region
+    prev_regime1_start_price = np.nan  # start price of the last completed regime==1 block
+    prev_regime1_end_price   = np.nan  # end price (last bar before block ended)
+    prev_regime1_delta       = np.nan  # end - start price of previous regime==1 block
+    prev_regime = 0                    # regime on previous bar (for transition detection)
+    for i in range(n):
+        regime = df['regime_pred'].values[i]
+        price_i = df[price_col].values[i]
+        close_filtered_i = df['close_filtered'].values[i]
+        mfi_i = data['MFI'].values[i]
+        z_i = data['z'].values[i]
+        fisher_i = fisher.values[i]
+        ma_short = data['MA_short'].iloc[i]
+        ma_long = data['MA_long'].iloc[i]
+        
+        if price_i > peak_p:
+            peak_i = i
+            peak_p = price_i
+            bars_since_peak = 0
+        else:
+            bars_since_peak += 1
+        if price_i < trough_p:
+            trough_i = i
+            trough_p = price_i
+        
+        if actual_regime >= 0 and price_i <= peak_p * (1 - swing_threshold):
+            actual_regime = -1
+            
+            trough_p = price_i # Reset trough search
+        elif actual_regime <= 0 and price_i >= trough_p * (1 + swing_threshold):
+            actual_regime = 1
+            peak_p = price_i 
+        
+        if regime != prev_regime:
+            point = i
+            prev_regime = regime
+
+        # Track STRICTLY CONSECUTIVE regime==1 block (0 or -1 breaks it)
+        if regime == 1:
+            if not in_regime1_block:
+                regime1_start_price = price_i   # first bar of new consecutive block
+                in_regime1_block = True
+        else:
+            # regime is 0 or -1 — block ended
+            if in_regime1_block:
+                # Capture the just-finished consecutive regime==1 block
+                prev_regime1_start_price = regime1_start_price
+                prev_regime1_end_price   = prev_price if not np.isnan(prev_price) else price_i
+                prev_regime1_delta       = prev_regime1_end_price - prev_regime1_start_price
+            in_regime1_block = False
+        
+        
+
+        if pos == 0:
+            
+            if regime == 1 and z_i >= entry_z_long and mfi_i > params['t3']:
+                if mfi_i > params['t3']:
+                    # if not (price_i < prev_long_price*1.01 and price_i > prev_long_price * 0.99 and prev_long_profit < 0) or hold_long_loss >= max_hold_long_loss:
+                        entry_price = price_i
+                        prev_long_price = price_i
+                        pos = 1
+                        long_by_short_profit = False
+            # elif i >= 30 and data['atr_ma'].iloc[i] > data['atr_ma'].iloc[i-1] * 1.3:
+            #     pos = 1
+            #     entry_price = price_i
+            #     prev_long_by_short_profit = True
+            #     long_by_short_profit = True
+            # elif prev_short_profit > 0 and price_i <= prev_price*0.99 and not long_by_short_profit and not prev_long_by_short_profit:
+            #     pos = 1
+            #     entry_price = price_i
+            #     long_by_short_profit = True
+            #     prev_long_by_short_profit = True
+            
+            elif regime == 1 and price_i > df[price_col].values[point]*1.02 and price_i > peak_p * 0.95:
+                pos = -1
+                entry_price = price_i
+                short_by_donchian = True
+            elif regime == -1 and i == point and take_profit_by_donchian:
+                pos = -1
+                entry_price = price_i
+                short_by_donchian = True
+            
+            elif z_i <= entry_z_short:
+                if data["MACD"].values[i]/data[price_col].values[i] <= -0.03:
+                    entry_price = price_i
+                    pos = 1
+                    long_by_short_profit = True
+                elif prev_ma_short <= prev_ma_long and ma_short > ma_long and data[price_col].values[i-2] > data[price_col].values[i-1]*1.01:
+                    entry_price = price_i
+                    pos = 1
+                    long_by_short_profit = True
+                elif mfi_i < params['t2']:
+                    entry_price = price_i
+                    pos = -1
+                    
+            elif regime == -1 and price_i < lower.values[i] and actual_regime == 1 and prev_long_profit > 0:
+                pos = -1
+                entry_price = price_i
+            
+            elif prev_long_profit < 0 and price_i > upper.values[i] and price_i > trough_p*1.05 and price_i > lower.values[i]*1.02:
+                pos = -1
+                entry_price = price_i
+
+            elif prev_long_profit < 0 and bars_since_peak <= bars_since_peak_max and price_i > peak_p *0.99 and prev_ma_short >= prev_ma_long and ma_short < ma_long:
+                pos = -1
+                entry_price = price_i
+                # short_by_donchian = True
+
+            elif (regime == -1
+                and np.isfinite(regime1_start_price)
+                and price_i > regime1_start_price * regime_confirm_x
+                and bars_since_peak <= bars_since_peak_max):
+                pos = -1
+                entry_price = price_i
+                short_by_regime1 = True
+            
+            elif (regime == -1
+                and np.isfinite(regime1_fast_start_price)
+                and regime1_bar_count <= min_regime1_bars and price_i > regime1_fast_start_price*regime1_fast_threshold):
+                pos = -1
+                entry_price = price_i
+                short_by_regime1 = True
+
+            # elif prev_ma_short is not None and prev_ma_short <= prev_ma_long and ma_short > ma_long and  data[price_col].values[i-1] < data[price_col].values[i-2] and data[price_col].values[i] > data[price_col].values[i-1]:
+            #     pos = 1
+            #     entry_price = price_i
+            #     long_by_short_profit = True
+            
+        elif pos == 1:
+            if long_by_short_profit:
+                if price_i > entry_price*(1+1.5*threshold) and abs(z_i) <= exit_z_long:
+                    pos = 0
+                    long_by_short_profit = False
+                elif hold_bar >= max_hold:
+                    pos = 0
+                    long_by_short_profit = False
+                # if abs(z_i) <= exit_z_long:
+                #     pos = 0
+                #     long_by_short_profit = False
+                # elif price_i < entry_price*(1-1.2*threshold):
+                #     pos = 0
+                #     long_by_short_profit = False
+            else:
+                if regime != 1 and abs(z_i) <= exit_z_long and price_i > entry_price*(1+threshold):
+                    # if price_i > entry_price*(1+threshold):
+                        pos = 0
+                        prev_long_profit = price_i - entry_price
+                elif regime != 1 and price_i < entry_price*(1-threshold):
+                    pos = 0
+                    prev_long_profit = price_i - entry_price
+        elif pos == -1:
+            if short_by_donchian:
+                if price_i > entry_price*(1+threshold) and abs(z_i) < 0.5:
+                    pos = 0
+                    short_by_donchian = False
+                    take_profit_by_donchian = False
+                elif price_i < entry_price*(1-1.3*threshold):
+                    take_profit_by_donchian = True
+                    pos = 0
+                    short_by_donchian = False
+            elif short_by_regime1:
+                # Hold until regime confirms uptrend again — don't exit early
+                if regime == 1 and price_i < entry_price * (1 - 2*threshold):
+                    pos = 0
+                    short_by_regime1 = False
+                    prev_short_profit = entry_price - price_i
+                elif price_i > entry_price * (1 + params.get("regime1_stop", 0.03)):
+                    # Stop-loss only
+                    pos = 0
+                    short_by_regime1 = False
+                elif hold_bar >= max_hold_in_short_by_regime1:
+                    pos = 0
+                    short_by_regime1 = False
+
+            else:
+                if data["MACD"].values[i]/data[price_col].values[i] <= -0.02:
+                    entry_price = price_i
+                    pos = 1
+                    long_by_short_profit = True
+                elif price_i > entry_price*(1+threshold):
+                    pos = 0
+                    prev_short_profit = entry_price - price_i
+                elif price_i < entry_price*(1-1.3*threshold):
+                    pos = 0
+                    prev_short_profit = entry_price - price_i
+        
+        
+        if data['Date'].iloc[i].time() == datetime.time(14, 45):
+            if pos != 0:
+                if data['Date'].iloc[i].date() in expiration_date:
+                    pos = 0
+        
+        prev_price = price_i   
+        prev_ma_short = ma_short
+        prev_ma_long = ma_long
+        prev_regime = regime
+
+        if regime == 1:
+            if regime1_bar_count == 0:
+                regime1_fast_start_price = price_i
+            regime1_bar_count += 1
+        else:
+            regime1_bar_count = 0
+
+        if prev_pos == pos:
+            hold_bar += 1
+        else:
+            hold_bar = 0
+        prev_pos = pos        
+    
+        
+        position.append(pos)
+    df['pos'] = position
+    return df

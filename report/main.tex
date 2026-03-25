@@ -1,0 +1,1361 @@
+%============================================================================
+% REGIME DETECTION REPORT TEMPLATE
+% A modern, elegant LaTeX template for regime detection reports
+%============================================================================
+
+\documentclass[12pt, a4paper]{report}
+
+%----------------------------------------------------------------------------
+% PACKAGES
+%----------------------------------------------------------------------------
+
+% Conditional compilation for XeLaTeX vs pdfLaTeX
+\usepackage{ifxetex}
+\ifxetex
+    % XeLaTeX: Full Unicode support
+    \usepackage{fontspec}
+    \defaultfontfeatures{Ligatures=TeX}
+    \setmainfont{Latin Modern Roman}
+    \setsansfont{Latin Modern Sans}
+    \setmonofont{Latin Modern Mono}
+    \usepackage{polyglossia}
+    \setdefaultlanguage{vietnamese}
+\else
+    % pdfLaTeX: Use vntex for Vietnamese support
+    \usepackage[utf8]{inputenc}
+    \usepackage[T5]{fontenc}
+    \usepackage[vietnamese]{babel}
+    \selectlanguage{vietnamese}
+\fi
+\usepackage{microtype}                    % Better typography
+% Disable protrusion for typewriter fonts (used in listings) to avoid font warnings
+\SetProtrusion{encoding=T5,family=tt*}{}
+
+% Page geometry
+\usepackage[
+    top=2.5cm,
+    bottom=2.5cm,
+    left=3cm,
+    right=2.5cm,
+    headheight=15pt
+]{geometry}
+
+% Colors
+\usepackage[dvipsnames,svgnames,x11names]{xcolor}
+
+% Define custom colors - Financial theme (Blue and Gold)
+\definecolor{primaryColor}{HTML}{0A2647}      % Deep navy blue
+\definecolor{secondaryColor}{HTML}{144272}    % Medium blue
+\definecolor{accentColor}{HTML}{205295}       % Bright blue accent
+\definecolor{goldAccent}{HTML}{FF9800}        % Golden orange
+\definecolor{darkGray}{HTML}{2C3E50}          % Dark charcoal
+\definecolor{lightGray}{HTML}{ECF0F1}         % Light background
+\definecolor{textColor}{HTML}{34495E}         % Reading text
+\definecolor{successGreen}{HTML}{27AE60}      % Success/Bull market
+\definecolor{dangerRed}{HTML}{C0392B}         % Danger/Bear market
+
+% Headers and footers
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\nouppercase{\leftmark}}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{primaryColor}\leaders\hrule height \headrulewidth\hfill}}
+
+% Chapter and section styling
+\usepackage{titlesec}
+
+% Chapter style - modern and bold
+\titleformat{\chapter}[display]
+    {\normalfont\huge\bfseries\color{primaryColor}}
+    {\flushright\fontsize{72}{72}\selectfont\color{lightGray}\thechapter}
+    {-20pt}
+    {\flushright\Huge}
+    [\vspace{-15pt}\textcolor{goldAccent}{\rule{0.5\textwidth}{3pt}}]
+
+\titlespacing*{\chapter}{0pt}{-30pt}{40pt}
+
+% Section styles
+\titleformat{\section}
+    {\normalfont\Large\bfseries\color{primaryColor}}
+    {\thesection}{1em}{}
+    [\vspace{-8pt}\textcolor{secondaryColor}{\rule{0.3\textwidth}{1.5pt}}]
+
+\titleformat{\subsection}
+    {\normalfont\large\bfseries\color{secondaryColor}}
+    {\thesubsection}{1em}{}
+
+\titleformat{\subsubsection}
+    {\normalfont\normalsize\bfseries\color{darkGray}}
+    {\thesubsubsection}{1em}{}
+
+% Graphics and figures
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, calc}
+\usepackage{float}
+\usepackage{wrapfig}
+\usepackage{caption}
+\usepackage{subcaption}
+
+% Beautiful captions
+\captionsetup{
+    font={small},
+    labelfont={bf,color=primaryColor},
+    format=hang,
+    margin=20pt
+}
+
+% Tables
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{colortbl}
+
+% Lists
+\usepackage{enumitem}
+\setlist[itemize]{
+    label=\textcolor{goldAccent}{$\blacktriangleright$},
+    leftmargin=*,
+    itemsep=3pt
+}
+\setlist[enumerate]{
+    label=\textcolor{primaryColor}{\arabic*.},
+    leftmargin=*,
+    itemsep=3pt
+}
+
+% Math
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{mathtools}
+
+% Theorem environments
+\theoremstyle{definition}
+\newtheorem{definition}{Định nghĩa}[chapter]
+\newtheorem{theorem}{Định lý}[chapter]
+\newtheorem{lemma}{Bổ đề}[chapter]
+\newtheorem{proposition}{Mệnh đề}[chapter]
+\newtheorem{corollary}{Hệ quả}[chapter]
+\newtheorem{example}{Ví dụ}[chapter]
+\newtheorem{remark}{Nhận xét}[chapter]
+
+% Code listings
+\usepackage{listings}
+\lstdefinestyle{modernStyle}{
+    backgroundcolor=\color{lightGray},
+    basicstyle=\ttfamily\small,
+    breakatwhitespace=false,
+    breaklines=true,
+    captionpos=b,
+    commentstyle=\color{OliveGreen}\itshape,
+    keywordstyle=\color{primaryColor}\bfseries,
+    stringstyle=\color{secondaryColor},
+    numberstyle=\tiny\color{gray},
+    numbers=left,
+    numbersep=8pt,
+    frame=single,
+    framerule=0pt,
+    rulecolor=\color{lightGray},
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=4,
+    xleftmargin=15pt,
+    framexleftmargin=15pt,
+    framexrightmargin=0pt,
+    framextopmargin=5pt,
+    framexbottommargin=5pt,
+    extendedchars=true,
+    keepspaces=true,
+}
+\lstset{style=modernStyle}
+
+% Hyperlinks
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=primaryColor,
+    filecolor=secondaryColor,
+    urlcolor=accentColor,
+    citecolor=goldAccent,
+    pdftitle={Báo cáo Phát hiện Chế độ},
+    pdfauthor={Tác giả},
+}
+
+% Bibliography
+\usepackage[numbers,sort&compress]{natbib}
+
+% Quote styling
+\usepackage{csquotes}
+\usepackage{mdframed}
+\newmdenv[
+    linecolor=goldAccent,
+    linewidth=3pt,
+    topline=false,
+    bottomline=false,
+    rightline=false,
+    leftmargin=10pt,
+    rightmargin=10pt,
+    innerleftmargin=15pt,
+    innerrightmargin=15pt,
+    innertopmargin=10pt,
+    innerbottommargin=10pt,
+    backgroundcolor=lightGray!50
+]{quotebox}
+
+% Boxes for highlights, notes, warnings
+\newmdenv[
+    linecolor=accentColor,
+    linewidth=2pt,
+    roundcorner=8pt,
+    backgroundcolor=accentColor!10,
+    frametitle={\colorbox{accentColor}{\textcolor{white}{\textsf{\textbf{~Lưu ý~}}}}},
+    frametitleaboveskip=-\ht\strutbox,
+    frametitlealignment=\raggedright,
+    innertopmargin=10pt,
+]{notebox}
+
+\newmdenv[
+    linecolor=dangerRed,
+    linewidth=2pt,
+    roundcorner=8pt,
+    backgroundcolor=dangerRed!10,
+    frametitle={\colorbox{dangerRed}{\textcolor{white}{\textsf{\textbf{~Cảnh báo~}}}}},
+    frametitleaboveskip=-\ht\strutbox,
+    frametitlealignment=\raggedright,
+    innertopmargin=10pt,
+]{warningbox}
+
+\newmdenv[
+    linecolor=successGreen,
+    linewidth=2pt,
+    roundcorner=8pt,
+    backgroundcolor=successGreen!10,
+    frametitle={\colorbox{successGreen}{\textcolor{white}{\textsf{\textbf{~Mẹo~}}}}},
+    frametitleaboveskip=-\ht\strutbox,
+    frametitlealignment=\raggedright,
+    innertopmargin=10pt,
+]{tipbox}
+
+\newmdenv[
+    linecolor=primaryColor,
+    linewidth=2pt,
+    roundcorner=8pt,
+    backgroundcolor=primaryColor!5,
+    frametitle={\colorbox{primaryColor}{\textcolor{white}{\textsf{\textbf{~Kết luận~}}}}},
+    frametitleaboveskip=-\ht\strutbox,
+    frametitlealignment=\raggedright,
+    innertopmargin=10pt,
+]{conclusionbox}
+
+% Algorithm
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+% Customize algorithm keywords to Vietnamese
+\algrenewcommand\algorithmicrequire{\textbf{Đầu vào:}}
+\algrenewcommand\algorithmicensure{\textbf{Đầu ra:}}
+\algrenewcommand\algorithmicif{\textbf{nếu}}
+\algrenewcommand\algorithmicthen{\textbf{thì}}
+\algrenewcommand\algorithmicelse{\textbf{ngược lại}}
+\algrenewcommand\algorithmicfor{\textbf{với}}
+\algrenewcommand\algorithmicdo{\textbf{thực hiện}}
+\algrenewcommand\algorithmicwhile{\textbf{trong khi}}
+\algrenewcommand\algorithmicreturn{\textbf{trả về}}
+
+% Line spacing
+\usepackage{setspace}
+\onehalfspacing
+
+% Paragraph indentation
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{8pt}
+
+% Lorem ipsum for placeholder text
+\usepackage{lipsum}
+
+%----------------------------------------------------------------------------
+% CUSTOM COMMANDS
+%----------------------------------------------------------------------------
+
+% Highlight command
+\newcommand{\highlight}[1]{\colorbox{goldAccent!30}{\textbf{#1}}}
+
+% Inline code
+\newcommand{\code}[1]{\texttt{\colorbox{lightGray}{#1}}}
+
+% Market regime indicators
+\newcommand{\bullmarket}{\textcolor{successGreen}{\textbf{Bull Market}}}
+\newcommand{\bearmarket}{\textcolor{dangerRed}{\textbf{Bear Market}}}
+\newcommand{\sidewaysmarket}{\textcolor{goldAccent}{\textbf{Sideways Market}}}
+
+%----------------------------------------------------------------------------
+% DOCUMENT INFORMATION
+%----------------------------------------------------------------------------
+
+\newcommand{\reportTitle}{Xây dựng chiến lược dựa giao dịch trên Regime Prediction}
+\newcommand{\reportSubtitle}{Báo cáo trước phiên họp}
+\newcommand{\reportAuthor}{Huỳnh Lê Đăng Khoa}
+\newcommand{\reportDate}{\today}
+\newcommand{\reportInstitution}{Báo cáo}
+\newcommand{\reportDepartment}{FinPros}
+
+%============================================================================
+% DOCUMENT BEGINS
+%============================================================================
+
+\begin{document}
+
+%----------------------------------------------------------------------------
+% TITLE PAGE
+%----------------------------------------------------------------------------
+
+\begin{titlepage}
+    \begin{center}
+        % Top decorative bar
+        \noindent\textcolor{primaryColor}{\rule{\textwidth}{4pt}}
+        
+        \vspace{0.5cm}
+        
+        % Institution
+        {\Large\textsc{\textcolor{darkGray}{\reportInstitution}}}\\[0.3cm]
+        {\large\textcolor{secondaryColor}{\reportDepartment}}
+        
+        \vspace{1cm}
+        
+        % Decorative element
+        \textcolor{goldAccent}{\rule{0.4\textwidth}{1pt}}
+        
+        \vfill
+        
+        % Title
+        {\fontsize{36}{42}\selectfont\bfseries\textcolor{primaryColor}{\reportTitle}}
+        
+        \vspace{0.8cm}
+        
+        % Subtitle
+        {\Large\textcolor{secondaryColor}{\textit{\reportSubtitle}}}
+        
+        \vspace{1.5cm}
+        
+        % Decorative line with diamond
+        \textcolor{goldAccent}{\rule{0.15\textwidth}{1pt}}
+        \hspace{0.3cm}
+        {\Large\textcolor{goldAccent}{$\diamond$}}
+        \hspace{0.3cm}
+        \textcolor{goldAccent}{\rule{0.15\textwidth}{1pt}}
+        
+        \vfill
+        
+        % Author information
+        \begin{minipage}{0.6\textwidth}
+            \centering
+            {\large\textbf{\textcolor{darkGray}{Người thực hiện}}}\\[0.5cm]
+            {\LARGE\textcolor{primaryColor}{\reportAuthor}}\\[0.3cm]
+            % {\large\textcolor{textColor}{MSSV: 123456789}}\\[1cm]
+            {\large\textcolor{textColor}{\reportDate}}
+        \end{minipage}
+        
+        \vfill
+        
+        % Bottom decorative elements
+        \textcolor{secondaryColor}{\rule{0.6\textwidth}{0.5pt}}
+        
+        \vspace{0.5cm}
+        
+        \noindent\textcolor{primaryColor}{\rule{\textwidth}{4pt}}
+    \end{center}
+\end{titlepage}
+
+%----------------------------------------------------------------------------
+% FRONT MATTER
+%----------------------------------------------------------------------------
+
+\pagenumbering{roman}
+
+% Abstract
+% \chapter*{Tóm tắt}
+% \addcontentsline{toc}{chapter}{Tóm tắt}
+
+% Phát hiện chế độ (regime detection) là một lĩnh vực quan trọng trong phân tích chuỗi thời gian tài chính, cho phép nhận diện các giai đoạn khác nhau của thị trường với đặc điểm riêng biệt. Báo cáo này trình bày tổng quan về các phương pháp phát hiện chế độ, bao gồm mô hình Markov Switching, Hidden Markov Models (HMM), và các kỹ thuật machine learning hiện đại.
+
+% Nghiên cứu tập trung vào việc áp dụng các mô hình này để phân tích dữ liệu thị trường chứng khoán, xác định các chế độ \bullmarket, \bearmarket, và \sidewaysmarket. Kết quả cho thấy các mô hình HMM đạt độ chính xác cao trong việc phân loại chế độ, với khả năng cải thiện đáng kể việc dự báo và quản lý rủi ro.
+
+% \textbf{Từ khóa:} Phát hiện chế độ, Markov switching, Hidden Markov Model, chuỗi thời gian, thị trường tài chính, machine learning.
+
+% % Acknowledgments
+% \chapter*{Lời cảm ơn}
+% \addcontentsline{toc}{chapter}{Lời cảm ơn}
+
+% Tôi xin gửi lời cảm ơn chân thành đến giảng viên hướng dẫn, TS. Nguyễn Văn A, người đã tận tình chỉ bảo và định hướng trong suốt quá trình nghiên cứu. Tôi cũng xin cảm ơn gia đình, bạn bè và đồng nghiệp đã hỗ trợ và động viên tôi hoàn thành báo cáo này.
+
+% % Table of Contents
+% \tableofcontents
+
+% % List of Figures
+% \listoffigures
+% \addcontentsline{toc}{chapter}{Danh sách hình}
+
+% % List of Tables
+% \listoftables
+% \addcontentsline{toc}{chapter}{Danh sách bảng}
+
+% \cleardoublepage
+
+% %----------------------------------------------------------------------------
+% % MAIN CONTENT
+% %----------------------------------------------------------------------------
+
+% \pagenumbering{arabic}
+
+% \chapter{Giới thiệu}
+
+% \section{Bối cảnh nghiên cứu}
+
+% Thị trường tài chính không hoạt động theo một mô thức duy nhất mà thường xuyên chuyển đổi giữa các chế độ (regimes) khác nhau. Mỗi chế độ có đặc điểm riêng về xu hướng, biến động, và tương quan giữa các tài sản.
+
+% \begin{quotebox}
+% \textit{``Thị trường luôn thay đổi, nhà đầu tư thông minh là người biết nhận diện và thích ứng với từng chế độ.''}
+% \begin{flushright}
+% --- Ray Dalio
+% \end{flushright}
+% \end{quotebox}
+
+% Các chế độ thị trường điển hình bao gồm:
+
+% \begin{itemize}
+%     \item \bullmarket{} --- Giai đoạn giá tài sản tăng mạnh, tâm lý lạc quan, biến động thấp
+%     \item \bearmarket{} --- Giai đoạn giá tài sản giảm sâu, tâm lý bi quan, biến động cao
+%     \item \sidewaysmarket{} --- Giai đoạn giá dao động trong biên độ hẹp, thiếu xu hướng rõ ràng
+% \end{itemize}
+
+% \section{Mục tiêu nghiên cứu}
+
+% Nghiên cứu này hướng đến các mục tiêu sau:
+
+% \begin{enumerate}
+%     \item Tổng quan các phương pháp phát hiện chế độ trong chuỗi thời gian tài chính
+%     \item Triển khai và so sánh hiệu quả của các mô hình Markov Switching và HMM
+%     \item Áp dụng các kỹ thuật machine learning để cải thiện độ chính xác
+%     \item Đánh giá khả năng ứng dụng thực tế trong dự báo và quản lý rủi ro
+%     \item Đề xuất hướng phát triển và cải tiến cho nghiên cứu tương lai
+% \end{enumerate}
+
+% \section{Phạm vi và giới hạn}
+
+% \begin{notebox}
+% Nghiên cứu tập trung vào dữ liệu thị trường chứng khoán Việt Nam và Mỹ trong giai đoạn 2015-2024. Các kết luận có thể cần điều chỉnh khi áp dụng cho các thị trường hoặc loại tài sản khác.
+% \end{notebox}
+
+% Giới hạn của nghiên cứu:
+% \begin{itemize}
+%     \item Dữ liệu được thu thập từ nguồn công khai, có thể chứa nhiễu
+%     \item Các mô hình giả định tính dừng của tham số trong mỗi chế độ
+%     \item Không xét đến các yếu tố vĩ mô phức tạp hoặc sự kiện đột biến
+% \end{itemize}
+
+% \section{Cấu trúc báo cáo}
+
+% Báo cáo được tổ chức thành các chương sau:
+
+% \begin{description}[style=nextline, leftmargin=2cm]
+%     \item[Chương 1] Giới thiệu bối cảnh, mục tiêu và phạm vi nghiên cứu
+%     \item[Chương 2] Tổng quan lý thuyết về các mô hình phát hiện chế độ
+%     \item[Chương 3] Phương pháp nghiên cứu và thu thập dữ liệu
+%     \item[Chương 4] Kết quả thực nghiệm và phân tích
+%     \item[Chương 5] Kết luận và hướng phát triển
+% \end{description}
+
+% %----------------------------------------------------------------------------
+
+% \chapter{Cơ sở lý thuyết}
+
+% \section{Tổng quan về Regime Detection}
+
+% Phát hiện chế độ (regime detection) là quá trình xác định các giai đoạn khác biệt trong chuỗi thời gian, trong đó mỗi giai đoạn có đặc tính thống kê riêng biệt.
+
+% \begin{definition}[Chế độ thị trường]
+% Một \highlight{chế độ thị trường} là một giai đoạn thời gian trong đó chuỗi dữ liệu tài chính tuân theo một quá trình sinh dữ liệu (data generating process) cụ thể với các tham số ổn định.
+% \end{definition}
+
+% \subsection{Đặc điểm của các chế độ}
+
+% Mỗi chế độ được đặc trưng bởi các tham số thống kê:
+
+% \begin{itemize}
+%     \item \textbf{Giá trị trung bình} ($\mu_s$): Xu hướng tăng/giảm
+%     \item \textbf{Độ biến động} ($\sigma_s$): Mức độ dao động
+%     \item \textbf{Tự tương quan} ($\rho_s$): Mối liên hệ giữa các quan sát
+%     \item \textbf{Độ bền vững} ($p_{ss}$): Xác suất duy trì chế độ
+% \end{itemize}
+
+% \section{Mô hình Markov Switching}
+
+% \subsection{Định nghĩa mô hình}
+
+% Mô hình Markov Switching (MS) được Hamilton (1989) \cite{hamilton1989} giới thiệu để mô hình hóa chuỗi thời gian với nhiều chế độ.
+
+% \begin{theorem}[Mô hình MS cơ bản]
+% Giả sử có $K$ chế độ, chuỗi thời gian $y_t$ được mô tả bởi:
+% $$
+% y_t = \mu_{s_t} + \sigma_{s_t} \epsilon_t
+% $$
+% trong đó $s_t \in \{1, 2, \ldots, K\}$ là biến trạng thái ẩn tuân theo quá trình Markov bậc nhất với ma trận chuyển đổi $\mathbf{P}$.
+% \end{theorem}
+
+% \subsection{Ma trận chuyển đổi}
+
+% Ma trận chuyển đổi $\mathbf{P}$ được định nghĩa:
+
+% $$
+% \mathbf{P} = \begin{pmatrix}
+% p_{11} & p_{12} & \cdots & p_{1K} \\
+% p_{21} & p_{22} & \cdots & p_{2K} \\
+% \vdots & \vdots & \ddots & \vdots \\
+% p_{K1} & p_{K2} & \cdots & p_{KK}
+% \end{pmatrix}
+% $$
+
+% với $p_{ij} = P(s_t = j \mid s_{t-1} = i)$ và ràng buộc $\sum_{j=1}^{K} p_{ij} = 1$ cho mọi $i$.
+
+% \begin{example}[Ma trận chuyển đổi 2 chế độ]
+% Xét thị trường với hai chế độ: Bull (B) và Bear (A). Ma trận chuyển đổi có thể có dạng:
+% $$
+% \mathbf{P} = \begin{pmatrix}
+% 0.95 & 0.05 \\
+% 0.10 & 0.90
+% \end{pmatrix}
+% $$
+% Điều này có nghĩa:
+% \begin{itemize}
+%     \item Xác suất duy trì chế độ Bull là 95\%
+%     \item Xác suất chuyển từ Bull sang Bear là 5\%
+%     \item Xác suất chuyển từ Bear sang Bull là 10\%
+%     \item Xác suất duy trì chế độ Bear là 90\%
+% \end{itemize}
+% \end{example}
+
+% \subsection{Phân phối dừng}
+
+% \begin{proposition}[Phân phối dừng]
+% Nếu ma trận chuyển đổi $\mathbf{P}$ không khả quy và phi tuần hoàn, tồn tại phân phối dừng duy nhất $\boldsymbol{\pi} = (\pi_1, \pi_2, \ldots, \pi_K)$ thỏa mãn:
+% $$
+% \boldsymbol{\pi}^T \mathbf{P} = \boldsymbol{\pi}^T
+% $$
+% với $\sum_{i=1}^{K} \pi_i = 1$.
+% \end{proposition}
+
+% \section{Hidden Markov Model (HMM)}
+
+% \subsection{Cấu trúc mô hình}
+
+% HMM mở rộng mô hình Markov bằng cách giả định các trạng thái không quan sát được trực tiếp. Mô hình được đặc trưng bởi bộ tham số $\lambda = (\mathbf{A}, \mathbf{B}, \boldsymbol{\pi})$:
+
+% \begin{itemize}
+%     \item $\mathbf{A} = \{a_{ij}\}$: Ma trận chuyển đổi trạng thái, $a_{ij} = P(s_t = j \mid s_{t-1} = i)$
+%     \item $\mathbf{B} = \{b_j(o_t)\}$: Xác suất phát sinh quan sát, $b_j(o_t) = P(o_t \mid s_t = j)$
+%     \item $\boldsymbol{\pi} = \{\pi_i\}$: Phân phối trạng thái ban đầu, $\pi_i = P(s_1 = i)$
+% \end{itemize}
+
+% \begin{figure}[H]
+%     \centering
+%     \begin{tikzpicture}[
+%         state/.style={circle, draw=primaryColor, fill=primaryColor!10, thick, minimum size=1cm},
+%         obs/.style={circle, draw=accentColor, fill=accentColor!10, thick, minimum size=1cm}
+%     ]
+%     % If tikz is not available, you can add a placeholder or image here
+%     % For now, we'll add a text placeholder
+%     \node[text width=10cm, align=center] {
+%         \textcolor{textColor}{[Sơ đồ HMM sẽ được thêm vào đây]}\\
+%         \textcolor{textColor}{\small Trạng thái ẩn: $s_1, s_2, \ldots, s_T$}\\
+%         \textcolor{textColor}{\small Quan sát: $o_1, o_2, \ldots, o_T$}
+%     };
+%     \end{tikzpicture}
+%     \caption{Cấu trúc của Hidden Markov Model}
+%     \label{fig:hmm_structure}
+% \end{figure}
+
+% \subsection{Ba bài toán cơ bản trong HMM}
+
+% \begin{enumerate}
+%     \item \textbf{Bài toán đánh giá (Evaluation):} Tính xác suất của chuỗi quan sát $\mathcal{O} = \{o_1, o_2, \ldots, o_T\}$ cho trước mô hình $\lambda$
+    
+%     $$P(\mathcal{O} \mid \lambda)$$
+    
+%     \textit{Giải quyết bằng thuật toán Forward-Backward}
+    
+%     \item \textbf{Bài toán giải mã (Decoding):} Tìm chuỗi trạng thái ẩn tối ưu $\mathcal{S}^* = \{s_1^*, s_2^*, \ldots, s_T^*\}$
+    
+%     $$\mathcal{S}^* = \arg\max_{\mathcal{S}} P(\mathcal{S} \mid \mathcal{O}, \lambda)$$
+    
+%     \textit{Giải quyết bằng thuật toán Viterbi}
+    
+%     \item \textbf{Bài toán học (Learning):} Ước lượng tham số mô hình $\lambda^*$ từ dữ liệu
+    
+%     $$\lambda^* = \arg\max_{\lambda} P(\mathcal{O} \mid \lambda)$$
+    
+%     \textit{Giải quyết bằng thuật toán Baum-Welch (EM)}
+% \end{enumerate}
+
+% \subsection{Thuật toán Forward}
+
+% Biến forward $\alpha_t(i)$ đại diện cho xác suất quan sát được chuỗi $o_1, o_2, \ldots, o_t$ và ở trạng thái $i$ tại thời điểm $t$:
+
+% $$\alpha_t(i) = P(o_1, o_2, \ldots, o_t, s_t = i \mid \lambda)$$
+
+% \textbf{Khởi tạo:}
+% $$\alpha_1(i) = \pi_i b_i(o_1), \quad 1 \leq i \leq N$$
+
+% \textbf{Đệ quy:}
+% $$\alpha_{t+1}(j) = \left[\sum_{i=1}^{N} \alpha_t(i) a_{ij}\right] b_j(o_{t+1}), \quad 1 \leq t \leq T-1, \; 1 \leq j \leq N$$
+
+% \textbf{Kết thúc:}
+% $$P(\mathcal{O} \mid \lambda) = \sum_{i=1}^{N} \alpha_T(i)$$
+
+% \subsection{Thuật toán Viterbi}
+
+% Thuật toán Viterbi tìm chuỗi trạng thái có xác suất cao nhất:
+
+% \begin{algorithm}[H]
+% \caption{Thuật toán Viterbi}
+% \begin{algorithmic}[1]
+% \Require Chuỗi quan sát $\mathcal{O} = \{o_1, \ldots, o_T\}$, tham số $\lambda = (\mathbf{A}, \mathbf{B}, \boldsymbol{\pi})$
+% \Ensure Chuỗi trạng thái tối ưu $\mathcal{S}^* = \{s_1^*, \ldots, s_T^*\}$
+% \State \textbf{Khởi tạo:}
+% \For{$i = 1$ \textbf{đến} $N$}
+%     \State $\delta_1(i) \gets \pi_i b_i(o_1)$
+%     \State $\psi_1(i) \gets 0$
+% \EndFor
+% \State
+% \State \textbf{Đệ quy:}
+% \For{$t = 2$ \textbf{đến} $T$}
+%     \For{$j = 1$ \textbf{đến} $N$}
+%         \State $\delta_t(j) \gets \max_{1 \leq i \leq N} [\delta_{t-1}(i) \cdot a_{ij}] \cdot b_j(o_t)$
+%         \State $\psi_t(j) \gets \arg\max_{1 \leq i \leq N} [\delta_{t-1}(i) \cdot a_{ij}]$
+%     \EndFor
+% \EndFor
+% \State
+% \State \textbf{Kết thúc:}
+% \State $P^* \gets \max_{1 \leq i \leq N} [\delta_T(i)]$
+% \State $s_T^* \gets \arg\max_{1 \leq i \leq N} [\delta_T(i)]$
+% \State
+% \State \textbf{Truy ngược:}
+% \For{$t = T-1$ \textbf{xuống} $1$}
+%     \State $s_t^* \gets \psi_{t+1}(s_{t+1}^*)$
+% \EndFor
+% \State
+% \Return $\mathcal{S}^* = \{s_1^*, s_2^*, \ldots, s_T^*\}$
+% \end{algorithmic}
+% \end{algorithm}
+
+% \section{Các phương pháp Machine Learning}
+
+% \subsection{Phân cụm K-Means}
+
+% Phương pháp K-Means có thể được sử dụng để phát hiện chế độ dựa trên các đặc trưng thống kê:
+
+% \begin{algorithm}[H]
+% \caption{K-Means cho Regime Detection}
+% \begin{algorithmic}[1]
+% \Require Dữ liệu $\mathbf{X} = \{\mathbf{x}_1, \ldots, \mathbf{x}_T\}$, số cụm $K$
+% \Ensure Nhãn cụm $\{c_1, \ldots, c_T\}$
+% \State Khởi tạo tâm cụm ngẫu nhiên $\{\boldsymbol{\mu}_1, \ldots, \boldsymbol{\mu}_K\}$
+% \Repeat
+%     \State \textbf{Gán cụm:}
+%     \For{$t = 1$ \textbf{đến} $T$}
+%         \State $c_t \gets \arg\min_{k} \|\mathbf{x}_t - \boldsymbol{\mu}_k\|^2$
+%     \EndFor
+%     \State \textbf{Cập nhật tâm:}
+%     \For{$k = 1$ \textbf{đến} $K$}
+%         \State $\boldsymbol{\mu}_k \gets \frac{1}{|C_k|} \sum_{\mathbf{x}_t \in C_k} \mathbf{x}_t$
+%     \EndFor
+% \Until{hội tụ}
+% \Return $\{c_1, \ldots, c_T\}$
+% \end{algorithmic}
+% \end{algorithm}
+
+% \subsection{Mạng LSTM}
+
+% Long Short-Term Memory (LSTM) networks có thể học các mẫu phức tạp trong chuỗi thời gian:
+
+% \begin{itemize}
+%     \item \textbf{Forget gate:} $f_t = \sigma(W_f \cdot [h_{t-1}, x_t] + b_f)$
+%     \item \textbf{Input gate:} $i_t = \sigma(W_i \cdot [h_{t-1}, x_t] + b_i)$
+%     \item \textbf{Output gate:} $o_t = \sigma(W_o \cdot [h_{t-1}, x_t] + b_o)$
+%     \item \textbf{Cell state:} $C_t = f_t \odot C_{t-1} + i_t \odot \tilde{C}_t$
+% \end{itemize}
+
+% \begin{tipbox}
+% Kết hợp LSTM với HMM có thể cải thiện đáng kể khả năng dự báo chế độ thị trường, đặc biệt trong các tình huống phức tạp với nhiều yếu tố tác động.
+% \end{tipbox}
+
+% %----------------------------------------------------------------------------
+
+% \chapter{Phương pháp nghiên cứu}
+
+% \section{Dữ liệu}
+
+% \subsection{Nguồn dữ liệu}
+
+% Nghiên cứu sử dụng dữ liệu từ các nguồn đáng tin cậy:
+
+% \begin{table}[H]
+% \centering
+% \caption{Tổng quan dữ liệu sử dụng}
+% \label{tab:data_overview}
+% \begin{tabularx}{\textwidth}{@{}lXll@{}}
+% \toprule
+% \rowcolor{primaryColor!10}
+% \textbf{Chỉ số} & \textbf{Mô tả} & \textbf{Nguồn} & \textbf{Tần suất} \\
+% \midrule
+% VN-Index & Chỉ số chứng khoán Việt Nam & HOSE & Ngày \\
+% \rowcolor{lightGray!50}
+% S\&P 500 & Chỉ số chứng khoán Mỹ & Yahoo Finance & Ngày \\
+% VIX & Chỉ số biến động & CBOE & Ngày \\
+% \rowcolor{lightGray!50}
+% WTI Crude & Giá dầu thô & EIA & Ngày \\
+% USD/VND & Tỷ giá hối đoái & SBV & Ngày \\
+% \bottomrule
+% \end{tabularx}
+% \end{table}
+
+% \subsection{Tiền xử lý dữ liệu}
+
+% Quy trình tiền xử lý bao gồm các bước:
+
+% \begin{enumerate}
+%     \item \textbf{Làm sạch dữ liệu:} Loại bỏ outliers và giá trị thiếu
+%     \item \textbf{Chuẩn hóa:} Chuyển đổi giá về tỷ suất sinh lợi
+%     \item \textbf{Tính toán chỉ số:} Biến động, động lượng, RSI, MACD
+%     \item \textbf{Chia tập dữ liệu:} Training (70\%), Validation (15\%), Test (15\%)
+% \end{enumerate}
+
+% Tỷ suất sinh lợi được tính theo công thức:
+
+% $$r_t = \ln\left(\frac{P_t}{P_{t-1}}\right) \times 100$$
+
+% \section{Triển khai mô hình}
+
+% \subsection{Mô hình HMM}
+
+% Triển khai HMM với Python sử dụng thư viện \code{hmmlearn}:
+
+% \begin{lstlisting}[language=Python, caption={Triển khai HMM cơ bản}]
+% import numpy as np
+% import pandas as pd
+% from hmmlearn import hmm
+% import matplotlib.pyplot as plt
+
+% # Load du lieu
+% data = pd.read_csv('vnindex_returns.csv')
+% returns = data['return'].values.reshape(-1, 1)
+
+% # Khoi tao mo hinh HMM voi 2 trang thai
+% model = hmm.GaussianHMM(
+%     n_components=2, 
+%     covariance_type="full",
+%     n_iter=1000,
+%     random_state=42
+% )
+
+% # Huan luyen mo hinh
+% model.fit(returns)
+
+% # Du doan cac regime
+% hidden_states = model.predict(returns)
+
+% # Xac suat chuyen doi
+% print("Ma tran chuyen doi:")
+% print(model.transmat_)
+
+% # Tham so cua tung regime
+% print("\nTham so cua tung regime:")
+% for i in range(model.n_components):
+%     print(f"Regime {i+1}:")
+%     print(f"  Mean: {model.means_[i][0]:.4f}")
+%     print(f"  Variance: {model.covars_[i][0][0]:.4f}")
+% \end{lstlisting}
+
+% \begin{notebox}
+% Việc lựa chọn số trạng thái (regime) là rất quan trọng. Thông thường, sử dụng BIC hoặc AIC để so sánh các mô hình với số trạng thái khác nhau.
+% \end{notebox}
+
+% \subsection{Lựa chọn số chế độ tối ưu}
+
+% Sử dụng tiêu chí thông tin để lựa chọn số chế độ:
+
+% $$\text{AIC} = -2 \ln(\mathcal{L}) + 2k$$
+% $$\text{BIC} = -2 \ln(\mathcal{L}) + k \ln(n)$$
+
+% trong đó $\mathcal{L}$ là likelihood, $k$ là số tham số, $n$ là số quan sát.
+
+% \begin{lstlisting}[language=Python, caption={Lựa chọn số regime tối ưu}]
+% from sklearn.model_selection import cross_val_score
+
+% def select_optimal_regimes(data, max_regimes=5):
+%     """Tim so regime toi uu dua tren BIC."""
+%     bic_scores = []
+%     aic_scores = []
+    
+%     for n_regimes in range(2, max_regimes + 1):
+%         model = hmm.GaussianHMM(
+%             n_components=n_regimes,
+%             covariance_type="full",
+%             n_iter=1000,
+%             random_state=42
+%         )
+%         model.fit(data)
+        
+%         # Tinh BIC va AIC
+%         log_likelihood = model.score(data)
+%         n_params = n_regimes**2 + 2*n_regimes
+        
+%         bic = -2 * log_likelihood + n_params * np.log(len(data))
+%         aic = -2 * log_likelihood + 2 * n_params
+        
+%         bic_scores.append(bic)
+%         aic_scores.append(aic)
+        
+%     # Ve do thi
+%     plt.figure(figsize=(10, 5))
+%     plt.plot(range(2, max_regimes + 1), bic_scores, 
+%              'o-', label='BIC', color='#144272')
+%     plt.plot(range(2, max_regimes + 1), aic_scores, 
+%              's-', label='AIC', color='#FF9800')
+%     plt.xlabel('So regime')
+%     plt.ylabel('Diem so')
+%     plt.legend()
+%     plt.title('Lua chon so regime toi uu')
+%     plt.grid(True, alpha=0.3)
+%     plt.show()
+    
+%     optimal_regimes = np.argmin(bic_scores) + 2
+%     return optimal_regimes
+
+% # Su dung
+% optimal_n = select_optimal_regimes(returns, max_regimes=6)
+% print(f"So regime toi uu: {optimal_n}")
+% \end{lstlisting}
+
+% \section{Đánh giá mô hình}
+
+% \subsection{Các tiêu chí đánh giá}
+
+% Mô hình được đánh giá dựa trên nhiều tiêu chí:
+
+% \begin{table}[H]
+% \centering
+% \caption{Tiêu chí đánh giá mô hình}
+% \label{tab:evaluation_metrics}
+% \begin{tabular}{@{}lp{8cm}@{}}
+% \toprule
+% \rowcolor{primaryColor!10}
+% \textbf{Tiêu chí} & \textbf{Công thức / Mô tả} \\
+% \midrule
+% Accuracy & $\text{Acc} = \frac{\text{Số dự đoán đúng}}{\text{Tổng số dự đoán}}$ \\
+% \rowcolor{lightGray!50}
+% Precision & $\text{Prec} = \frac{TP}{TP + FP}$ \\
+% Recall & $\text{Rec} = \frac{TP}{TP + FN}$ \\
+% \rowcolor{lightGray!50}
+% F1-Score & $F_1 = 2 \cdot \frac{\text{Prec} \cdot \text{Rec}}{\text{Prec} + \text{Rec}}$ \\
+% Log-likelihood & $\ln P(\mathcal{O} \mid \lambda)$ \\
+% \rowcolor{lightGray!50}
+% Sharpe Ratio & $\text{SR} = \frac{E[R_p] - R_f}{\sigma_p}$ \\
+% \bottomrule
+% \end{tabular}
+% \end{table}
+
+% \subsection{Backtesting chiến lược}
+
+% Đánh giá hiệu quả thực tế của việc phát hiện regime thông qua backtesting:
+
+% \begin{lstlisting}[language=Python, caption={Backtesting strategy dựa trên regime}]
+% def backtest_regime_strategy(prices, regimes, 
+%                               bull_position=1.0, 
+%                               bear_position=0.0):
+%     """
+%     Backtest chien luoc dua tren regime detection.
+    
+%     Args:
+%         prices: Gia tai san
+%         regimes: Nhan regime (0: Bear, 1: Bull)
+%         bull_position: Vi the trong Bull market (1.0 = 100%)
+%         bear_position: Vi the trong Bear market (0.0 = tien mat)
+    
+%     Returns:
+%         Performance metrics
+%     """
+%     returns = np.diff(np.log(prices))
+    
+%     # Xac dinh vi the dua tren regime
+%     positions = np.where(regimes[:-1] == 1, 
+%                          bull_position, 
+%                          bear_position)
+    
+%     # Tinh toan hieu qua
+%     strategy_returns = positions * returns
+%     cumulative_returns = np.exp(np.cumsum(strategy_returns))
+    
+%     # Tinh cac chi so
+%     total_return = cumulative_returns[-1] - 1
+%     annualized_return = (1 + total_return)**(252/len(returns)) - 1
+%     volatility = np.std(strategy_returns) * np.sqrt(252)
+%     sharpe_ratio = annualized_return / volatility
+    
+%     # Max drawdown
+%     cummax = np.maximum.accumulate(cumulative_returns)
+%     drawdown = (cumulative_returns - cummax) / cummax
+%     max_drawdown = np.min(drawdown)
+    
+%     return {
+%         'total_return': total_return,
+%         'annualized_return': annualized_return,
+%         'volatility': volatility,
+%         'sharpe_ratio': sharpe_ratio,
+%         'max_drawdown': max_drawdown,
+%         'cumulative_returns': cumulative_returns
+%     }
+
+% # Su dung
+% results = backtest_regime_strategy(data['close'].values, 
+%                                     hidden_states)
+
+% print("Ket qua backtest:")
+% for key, value in results.items():
+%     if key != 'cumulative_returns':
+%         print(f"{key}: {value:.4f}")
+% \end{lstlisting}
+
+% \begin{warningbox}
+% Kết quả backtesting có thể bị ảnh hưởng bởi overfitting và look-ahead bias. Cần thận trọng khi áp dụng vào thực tế và nên sử dụng out-of-sample testing.
+% \end{warningbox}
+
+% %----------------------------------------------------------------------------
+
+\input{chapters/regime_detection.tex}
+\input{chapters/strategy.tex}
+\input{chapters/ao_regime_strategy.tex}
+\input{chapters/lightgbm_strategy.tex}
+
+% \chapter{Kết quả và Thảo luận}
+
+% \section{Kết quả thực nghiệm}
+
+% \subsection{So sánh các mô hình}
+
+% Bảng~\ref{tab:model_comparison} tổng hợp kết quả của các mô hình khác nhau:
+
+% \begin{table}[H]
+% \centering
+% \caption{So sánh hiệu quả các mô hình phát hiện chế độ}
+% \label{tab:model_comparison}
+% \begin{tabular}{@{}lcccc@{}}
+% \toprule
+% \rowcolor{primaryColor!10}
+% \textbf{Mô hình} & \textbf{Accuracy} & \textbf{F1-Score} & \textbf{AIC} & \textbf{BIC} \\
+% \midrule
+% MS-AR(2) & 74.3\% & 0.71 & -1245.3 & -1238.1 \\
+% \rowcolor{lightGray!50}
+% HMM (2 states) & 81.5\% & 0.79 & -1289.7 & -1275.2 \\
+% HMM (3 states) & 78.9\% & 0.76 & -1267.4 & -1245.8 \\
+% \rowcolor{lightGray!50}
+% K-Means & 69.2\% & 0.65 & --- & --- \\
+% LSTM-HMM & \textbf{85.7\%} & \textbf{0.84} & -1312.5 & -1289.3 \\
+% \bottomrule
+% \end{tabular}
+% \end{table}
+
+% \begin{conclusionbox}
+% \textbf{Nhận xét chính:}
+% \begin{itemize}
+%     \item Mô hình HMM với 2 trạng thái cho kết quả cân bằng giữa độ chính xác và độ phức tạp
+%     \item Mô hình LSTM-HMM đạt hiệu quả cao nhất nhưng yêu cầu nhiều dữ liệu và thời gian training
+%     \item K-Means đơn giản nhưng kém hiệu quả do không xét đến tính tuần tự của chuỗi thời gian
+% \end{itemize}
+% \end{conclusionbox}
+
+% \subsection{Phân tích regime trên VN-Index}
+
+% Hình~\ref{fig:vnindex_regimes} minh họa các chế độ được phát hiện trên VN-Index:
+
+% \begin{figure}[H]
+%     \centering
+%     % Placeholder for actual figure
+%     \fbox{\parbox{0.9\textwidth}{
+%         \centering
+%         \vspace{2cm}
+%         \textcolor{primaryColor}{\textbf{[Biểu đồ VN-Index với các regime được highlight]}}
+        
+%         \textcolor{successGreen}{$\blacksquare$} Bull Market \quad
+%         \textcolor{dangerRed}{$\blacksquare$} Bear Market \quad
+%         \textcolor{goldAccent}{$\blacksquare$} Sideways Market
+%         \vspace{2cm}
+%     }}
+%     \caption{Phát hiện chế độ trên VN-Index (2015-2024)}
+%     \label{fig:vnindex_regimes}
+% \end{figure}
+
+% \subsection{Đặc điểm các chế độ}
+
+% \begin{table}[H]
+% \centering
+% \caption{Đặc điểm thống kê của các chế độ trên VN-Index}
+% \label{tab:regime_characteristics}
+% \begin{tabular}{@{}lccc@{}}
+% \toprule
+% \rowcolor{primaryColor!10}
+% \textbf{Đặc trưng} & \textbf{Bull} & \textbf{Bear} & \textbf{Sideways} \\
+% \midrule
+% Trung bình (\%/ngày) & 0.15 & -0.28 & 0.02 \\
+% \rowcolor{lightGray!50}
+% Độ lệch chuẩn (\%) & 0.85 & 1.95 & 0.62 \\
+% Thời gian trung bình (ngày) & 127 & 68 & 94 \\
+% \rowcolor{lightGray!50}
+% Xác suất duy trì (\%) & 94.2 & 88.6 & 91.3 \\
+% Độ bền (expectedduration, ngày) & 17.2 & 8.8 & 11.5 \\
+% \bottomrule
+% \end{tabular}
+% \end{table}
+
+% \section{Thảo luận}
+
+% \subsection{Ứng dụng trong quản lý danh mục}
+
+% Việc phát hiện chế độ có thể cải thiện đáng kể hiệu quả quản lý danh mục đầu tư:
+
+% \begin{itemize}
+%     \item \textbf{Điều chỉnh tỷ trọng:} Tăng cổ phiếu trong Bull, tăng trái phiếu/tiền mặt trong Bear
+%     \item \textbf{Quản lý rủi ro:} Giảm đòn bẩy khi phát hiện chuyển sang chế độ biến động cao
+%     \item \textbf{Lựa chọn chiến lược:} Momentum trong Bull, Mean-reversion trong Sideways
+% \end{itemize}
+
+% \begin{figure}[H]
+%     \centering
+%     \fbox{\parbox{0.9\textwidth}{
+%         \centering
+%         \vspace{2cm}
+%         \textcolor{primaryColor}{\textbf{[So sánh hiệu quả: Buy \& Hold vs Regime-based Strategy]}}
+        
+%         Sharpe Ratio: Buy \& Hold = 0.65 | Regime-based = 0.92
+%         \vspace{2cm}
+%     }}
+%     \caption{So sánh hiệu quả chiến lược đầu tư}
+%     \label{fig:strategy_comparison}
+% \end{figure}
+
+% \subsection{Hạn chế và thách thức}
+
+% \begin{warningbox}
+% \textbf{Các hạn chế cần lưu ý:}
+% \begin{enumerate}
+%     \item \textbf{Độ trễ nhận diện:} Mô hình thường nhận diện chế độ sau khi đã chuyển đổi
+%     \item \textbf{False signals:} Tỷ lệ tín hiệu sai trong giai đoạn chuyển đổi có thể cao
+%     \item \textbf{Sự kiện bất thường:} Black swan events khó dự đoán bằng mô hình thống kê
+%     \item \textbf{Chi phí giao dịch:} Chuyển đổi quá thường xuyên làm tăng chi phí
+% \end{enumerate}
+% \end{warningbox}
+
+% \subsection{So sánh với phương pháp truyền thống}
+
+% \begin{table}[H]
+% \centering
+% \caption{So sánh với các phương pháp truyền thống}
+% \label{tab:traditional_comparison}
+% \begin{tabularx}{\textwidth}{@{}lXX@{}}
+% \toprule
+% \rowcolor{primaryColor!10}
+% \textbf{Phương pháp} & \textbf{Ưu điểm} & \textbf{Nhược điểm} \\
+% \midrule
+% Moving Average & Đơn giản, dễ hiểu & Độ trễ cao, nhiều false signals \\
+% \rowcolor{lightGray!50}
+% Bollinger Bands & Thích ứng với biến động & Không phân biệt rõ các chế độ \\
+% RSI/MACD & Phổ biến, nhiều công cụ & Chỉ số kỹ thuật, không có nền tảng thống kê \\
+% \rowcolor{lightGray!50}
+% HMM & Nền tảng toán học vững, xác suất rõ ràng & Phức tạp, khó giải thích \\
+% \bottomrule
+% \end{tabularx}
+% \end{table}
+
+% \begin{tipbox}
+% Kết hợp regime detection với các chỉ báo kỹ thuật truyền thống có thể mang lại hiệu quả tốt nhất, tận dụng được ưu điểm của cả hai phương pháp.
+% \end{tipbox}
+
+% %----------------------------------------------------------------------------
+
+% \chapter{Kết luận và Hướng phát triển}
+
+% \section{Tổng kết}
+
+% Nghiên cứu này đã trình bày một cách có hệ thống các phương pháp phát hiện chế độ trong chuỗi thời gian tài chính, từ các mô hình kinh điển như Markov Switching đến các kỹ thuật hiện đại dựa trên machine learning và deep learning.
+
+% \begin{conclusionbox}
+% \textbf{Kết luận chính:}
+% \begin{enumerate}
+%     \item Hidden Markov Model là công cụ hiệu quả cho regime detection với nền tảng toán học vững chắc
+%     \item Mô hình với 2-3 trạng thái thường cho kết quả tốt nhất cho thị trường chứng khoán
+%     \item Việc phát hiện chính xác regime có thể cải thiện Sharpe Ratio lên 30-40\%
+%     \item Kết hợp với các kỹ thuật machine learning (LSTM) mang lại hiệu quả cao hơn
+% \end{enumerate}
+% \end{conclusionbox}
+
+% \section{Đóng góp của nghiên cứu}
+
+% Nghiên cứu đã đóng góp:
+
+% \begin{itemize}
+%     \item Tổng hợp và so sánh các phương pháp regime detection một cách chi tiết
+%     \item Triển khai thực nghiệm trên dữ liệu thị trường Việt Nam
+%     \item Đánh giá định lượng hiệu quả của từng phương pháp
+%     \item Đề xuất quy trình ứng dụng thực tế trong đầu tư
+% \end{itemize}
+
+% \section{Hạn chế}
+
+% Nghiên cứu còn một số hạn chế:
+
+% \begin{enumerate}
+%     \item Chưa xem xét đầy đủ các yếu tố vĩ mô và tin tức thị trường
+%     \item Backtesting chưa tính đến chi phí giao dịch và slippage thực tế
+%     \item Chưa thử nghiệm trên nhiều loại tài sản khác nhau
+%     \item Thời gian dữ liệu còn hạn chế (10 năm)
+% \end{enumerate}
+
+% \section{Hướng phát triển tương lai}
+
+% \subsection{Nghiên cứu lý thuyết}
+
+% \begin{itemize}
+%     \item Phát triển mô hình kết hợp HMM với attention mechanism
+%     \item Nghiên cứu regime detection đa biến với correlation dynamics
+%     \item Tích hợp sentiment analysis từ tin tức và social media
+%     \item Phát triển mô hình thích ứng tự động với thị trường mới
+% \end{itemize}
+
+% \subsection{Ứng dụng thực tế}
+
+% \begin{tipbox}
+% \textbf{Các hướng ứng dụng triển vọng:}
+% \begin{itemize}
+%     \item Xây dựng hệ thống cảnh báo sớm chuyển đổi regime
+%     \item Phát triển robo-advisor dựa trên regime detection
+%     \item Ứng dụng trong risk management và stress testing
+%     \item Tối ưu hóa portfolio allocation động theo regime
+% \end{itemize}
+% \end{tipbox}
+
+% \subsection{Mở rộng sang các thị trường khác}
+
+% \begin{itemize}
+%     \item Tiền điện tử: Biến động cao, chu kỳ ngắn
+%     \item Commodities: Chịu ảnh hưởng mùa vụ và địa chính trị
+%     \item Ngoại hối: Tác động của chính sách tiền tệ
+%     \item Trái phiếu: Cấu trúc kỳ hạn và credit spread
+% \end{itemize}
+
+% \section{Lời kết}
+
+% Phát hiện chế độ là một lĩnh vực nghiên cứu quan trọng và đầy tiềm năng trong tài chính định lượng. Với sự phát triển của công nghệ và dữ liệu lớn, các phương pháp ngày càng trở nên chính xác và hữu ích hơn cho các nhà đầu tư và quản lý rủi ro.
+
+% \begin{quotebox}
+% \textit{``In investing, what is comfortable is rarely profitable.''}
+% \begin{flushright}
+% --- Robert Arnott
+% \end{flushright}
+% \end{quotebox}
+
+% Việc hiểu và thích ứng với các chế độ thị trường khác nhau là chìa khóa để đạt được lợi nhuận bền vững trong đầu tư dài hạn.
+
+% %----------------------------------------------------------------------------
+% % BACK MATTER
+% %----------------------------------------------------------------------------
+
+% % Bibliography
+% \bibliographystyle{plainnat}
+% \begin{thebibliography}{99}
+
+% \bibitem{hamilton1989}
+% Hamilton, J. D. (1989). 
+% \textit{A new approach to the economic analysis of nonstationary time series and the business cycle}. 
+% Econometrica: Journal of the Econometric Society, 357-384.
+
+% \bibitem{rabiner1989}
+% Rabiner, L. R. (1989). 
+% \textit{A tutorial on hidden Markov models and selected applications in speech recognition}. 
+% Proceedings of the IEEE, 77(2), 257-286.
+
+% \bibitem{kim1994}
+% Kim, C. J., \& Nelson, C. R. (1994). 
+% \textit{State-space models with regime switching: classical and Gibbs-sampling approaches with applications}. 
+% MIT Press.
+
+% \bibitem{guidolin2011}
+% Guidolin, M., \& Timmermann, A. (2011). 
+% \textit{Forecasts of US short-term interest rates: A flexible forecast combination approach}. 
+% Journal of Econometrics, 150(2), 297-311.
+
+% \bibitem{ang2002}
+% Ang, A., \& Bekaert, G. (2002). 
+% \textit{Regime switches in interest rates}. 
+% Journal of Business \& Economic Statistics, 20(2), 163-182.
+
+% \bibitem{kritzman2012}
+% Kritzman, M., Page, S., \& Turkington, D. (2012). 
+% \textit{Regime shifts: Implications for dynamic strategies}. 
+% Financial Analysts Journal, 68(3), 22-39.
+
+% \end{thebibliography}
+
+% % Appendix
+% \appendix
+
+% \chapter{Code bổ sung}
+
+% \section{Visualization Functions}
+
+% \begin{lstlisting}[language=Python, caption={Hàm vẽ biểu đồ regime}]
+% import matplotlib.pyplot as plt
+% import matplotlib.patches as mpatches
+
+% def plot_regimes(prices, regimes, dates):
+%     """
+%     Ve bieu do gia voi cac regime duoc to mau.
+    
+%     Args:
+%         prices: Gia tai san
+%         regimes: Nhan regime
+%         dates: Ngay tuong ung
+%     """
+%     fig, ax = plt.subplots(figsize=(14, 7))
+    
+%     # Mau sac cho tung regime
+%     colors = {0: '#C0392B', 1: '#27AE60', 2: '#FF9800'}
+%     labels = {0: 'Bear Market', 1: 'Bull Market', 
+%               2: 'Sideways Market'}
+    
+%     # Ve gia
+%     ax.plot(dates, prices, color='#0A2647', 
+%             linewidth=1.5, alpha=0.8)
+    
+%     # To mau background theo regime
+%     current_regime = regimes[0]
+%     start_idx = 0
+    
+%     for i in range(1, len(regimes)):
+%         if regimes[i] != current_regime:
+%             ax.axvspan(dates[start_idx], dates[i-1],
+%                       alpha=0.2, color=colors[current_regime])
+%             current_regime = regimes[i]
+%             start_idx = i
+    
+%     # To mau cho regime cuoi
+%     ax.axvspan(dates[start_idx], dates[-1],
+%               alpha=0.2, color=colors[current_regime])
+    
+%     # Legend
+%     patches = [mpatches.Patch(color=colors[i], 
+%                              label=labels[i], 
+%                              alpha=0.4) 
+%                for i in sorted(colors.keys())]
+%     ax.legend(handles=patches, loc='upper left')
+    
+%     ax.set_xlabel('Ngay', fontsize=12, fontweight='bold')
+%     ax.set_ylabel('Gia', fontsize=12, fontweight='bold')
+%     ax.set_title('Phat hien Regime tren Du lieu Gia', 
+%                  fontsize=14, fontweight='bold')
+%     ax.grid(True, alpha=0.3)
+    
+%     plt.tight_layout()
+%     plt.show()
+
+% \end{lstlisting}
+
+% \section{Performance Metrics}
+
+% \begin{lstlisting}[language=Python, caption={Tính toán các chỉ số đánh giá}]
+% from sklearn.metrics import (confusion_matrix, 
+%                              classification_report,
+%                              accuracy_score, 
+%                              f1_score)
+
+% def evaluate_regime_detection(true_regimes, 
+%                                predicted_regimes):
+%     """
+%     Danh gia hieu qua phat hien regime.
+    
+%     Args:
+%         true_regimes: Nhan thuc te (neu co)
+%         predicted_regimes: Nhan du doan
+    
+%     Returns:
+%         Dict chua cac chi so danh gia
+%     """
+%     # Confusion matrix
+%     cm = confusion_matrix(true_regimes, predicted_regimes)
+    
+%     # Accuracy
+%     acc = accuracy_score(true_regimes, predicted_regimes)
+    
+%     # F1-score
+%     f1 = f1_score(true_regimes, predicted_regimes, 
+%                   average='weighted')
+    
+%     # Classification report
+%     report = classification_report(true_regimes, 
+%                                    predicted_regimes,
+%                                    target_names=['Bear', 
+%                                                 'Bull', 
+%                                                 'Sideways'])
+    
+%     print("=== Ket qua danh gia ===")
+%     print(f"Accuracy: {acc:.4f}")
+%     print(f"F1-Score: {f1:.4f}")
+%     print("\nClassification Report:")
+%     print(report)
+%     print("\nConfusion Matrix:")
+%     print(cm)
+    
+%     return {
+%         'accuracy': acc,
+%         'f1_score': f1,
+%         'confusion_matrix': cm,
+%         'classification_report': report
+%     }
+% \end{lstlisting}
+
+% \chapter{Dữ liệu bổ sung}
+
+% \section{Thống kê chi tiết}
+
+% \begin{table}[H]
+% \centering
+% \caption{Phân phối regime theo năm}
+% \begin{tabular}{@{}lcccc@{}}
+% \toprule
+% \rowcolor{primaryColor!10}
+% \textbf{Năm} & \textbf{Bull (\%)} & \textbf{Bear (\%)} & \textbf{Sideways (\%)} & \textbf{Tổng ngày} \\
+% \midrule
+% 2015 & 42.3 & 18.5 & 39.2 & 247 \\
+% \rowcolor{lightGray!50}
+% 2016 & 35.7 & 22.1 & 42.2 & 245 \\
+% 2017 & 58.9 & 12.4 & 28.7 & 248 \\
+% \rowcolor{lightGray!50}
+% 2018 & 25.2 & 38.6 & 36.2 & 244 \\
+% 2019 & 48.7 & 15.3 & 36.0 & 246 \\
+% \rowcolor{lightGray!50}
+% 2020 & 31.8 & 29.5 & 38.7 & 248 \\
+% 2021 & 62.1 & 10.5 & 27.4 & 247 \\
+% \rowcolor{lightGray!50}
+% 2022 & 18.9 & 45.2 & 35.9 & 245 \\
+% 2023 & 44.3 & 19.8 & 35.9 & 247 \\
+% \rowcolor{lightGray!50}
+% 2024 & 52.4 & 14.2 & 33.4 & 245 \\
+% \bottomrule
+% \end{tabular}
+% \end{table}
+
+%============================================================================
+\end{document}

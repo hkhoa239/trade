@@ -1,0 +1,271 @@
+\chapter{Chiến lược AO Regime kết hợp AO Twin-Peaks}
+
+\section{Tổng quan}
+
+Chiến lược \code{regime\_ao\_strategy} là phiên bản mở rộng của chiến lược regime gốc,
+bổ sung thêm một nhóm tín hiệu giao dịch độc lập dựa trên
+\highlight{Awesome Oscillator Twin-Peaks} (AO Twin-Peaks) kết hợp với
+Market Structure Break (MSB).
+
+Mục tiêu: bắt được các lệnh short/long mà chiến lược regime gốc bỏ sót,
+đặc biệt trong giai đoạn thị trường đảo chiều cục bộ mà tín hiệu regime
+chưa phản ánh kịp thời.
+
+\subsection{Hai luồng tín hiệu song song}
+
+\begin{center}
+\begin{tabular}{p{0.45\textwidth} p{0.45\textwidth}}
+\toprule
+\textbf{Luồng 1 -- Regime} & \textbf{Luồng 2 -- AO Twin-Peaks} \\
+\midrule
+Entry long/short dựa trên \code{regime\_pred}, z-score, MFI,
+Donchian, MACD. & Entry short/long bổ sung khi phát hiện mẫu
+Twin-Peaks trên AO kết hợp phá vỡ swing high/low (MSB). \\
+\midrule
+Exit: threshold, z-score, hold\_bar. & Exit: ATR trailing stop
+(chỉ kích hoạt sau \code{min\_hold\_bars\_ao} bars). \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{notebox}
+Luồng AO Twin-Peaks hoạt động \textbf{độc lập} với tín hiệu regime.
+Điều kiện kích hoạt không phụ thuộc vào \code{regime\_pred}, giúp
+bắt được điểm đảo chiều ngay cả khi mô hình Regime chưa chuyển trạng thái.
+\end{notebox}
+
+\section{Lý thuyết -- Awesome Oscillator Twin-Peaks}
+
+\subsection{Awesome Oscillator (AO)}
+
+Awesome Oscillator được tính bởi:
+
+\[
+\text{AO}_t = \text{SMA}(\text{Median}_t, p_{\text{fast}})
+           - \text{SMA}(\text{Median}_t, p_{\text{slow}})
+\]
+
+trong đó:
+\begin{itemize}
+    \item $\text{Median}_t = \dfrac{H_t + L_t}{2}$ là giá trung vị,
+    \item $p_{\text{fast}} = 7$, $p_{\text{slow}} = 30$ (mặc định).
+\end{itemize}
+
+AO phản ánh động lượng thị trường ở nhiều khung thời gian,
+cho phép phát hiện sự phân kỳ (divergence) giữa giá và động lượng.
+
+\subsection{Twin-Peaks -- Bearish}
+
+Mẫu Twin-Peaks Bearish (bearish divergence) xuất hiện khi:
+
+\begin{enumerate}
+    \item AO tạo hai đỉnh liên tiếp: $\text{AO}_{\text{peak}_1}$ và $\text{AO}_{\text{peak}_2}$,
+    \item Đỉnh sau thấp hơn đỉnh trước trên AO:
+          $\text{AO}_{\text{peak}_2} < \text{AO}_{\text{peak}_1}$,
+    \item Đỉnh giá tương ứng cao hơn: $P_{\text{peak}_2} > P_{\text{peak}_1}$.
+\end{enumerate}
+
+Tức là giá tạo đỉnh cao hơn nhưng động lượng suy yếu -- dấu hiệu đảo chiều giảm.
+Tại thời điểm này, cờ \code{bear\_armed} được kích hoạt.
+
+\subsection{Market Structure Break (MSB)}
+
+Sau khi \code{bear\_armed = True}, chiến lược chờ thêm xác nhận qua MSB:
+giá đóng cửa phá xuống dưới \code{swing\_low} được xác định trong cửa sổ
+$2 \times \text{swing\_period} + 1$ bars.
+
+\[
+\text{MSB}_{\text{bear}} : C_t < \text{swing\_low}_{t-1}
+\]
+
+Thay vì vào lệnh ngay, chiến lược áp dụng thêm một bước
+\textbf{pullback confirmation} để giảm false entry:
+
+\begin{enumerate}
+    \item Khi MSB xảy ra, đặt \code{ao\_triggered = True},
+          ghi nhận \code{ao\_trigger\_price}.
+    \item Chờ giá tăng ít nhất \code{ao\_pullback\_pct}
+          ($\geq 0.3\%$) từ điểm trigger (pullback lên).
+    \item Sau khi pullback, khi giá giảm ít nhất \code{ao\_drop\_pct}
+          ($\geq 0.2\%$) từ đỉnh pullback $\Rightarrow$ vào lệnh short.
+\end{enumerate}
+
+\begin{warningbox}
+AO short entry chỉ được kích hoạt khi lệnh long trước đó bị \textbf{lỗ}
+(\code{prev\_long\_profit < 0}). Điều kiện này đảm bảo AO short chỉ can
+thiệp khi thị trường đã thực sự đảo chiều bất lợi, không phải trong uptrend.
+\end{warningbox}
+
+\subsection{Twin-Peaks -- Bullish (đối xứng)}
+
+Tương tự, mẫu Twin-Peaks Bullish hoạt động đối xứng:
+
+\begin{enumerate}
+    \item AO tạo hai đáy: đáy sau cao hơn ($\text{AO}_{\text{trough}_2} > \text{AO}_{\text{trough}_1}$),
+    \item Đáy giá thấp hơn: $P_{\text{trough}_2} < P_{\text{trough}_1}$ (bullish divergence),
+    \item Kích hoạt \code{bull\_armed = True}.
+\end{enumerate}
+
+Sau khi giá phá lên trên \code{swing\_high} (MSB tăng) và xác nhận
+pullback + rebound, chiến lược vào lệnh long bổ sung.
+Điều kiện lọc: lệnh short trước phải bị lỗ (\code{prev\_short\_profit < 0}).
+
+\section{Cấu trúc tham số}
+
+\subsection{Tham số Regime gốc (kế thừa)}
+
+Toàn bộ tham số của \code{regime\_strategy} được giữ nguyên, bao gồm:
+\code{threshold}, \code{entry\_z\_long}, \code{entry\_z\_short},
+\code{lookback}, \code{donchian\_window}, \code{max\_hold}, v.v.
+
+\subsection{Tham số bổ sung cho AO}
+
+\begin{center}
+\begin{tabular}{l l l p{0.4\textwidth}}
+\toprule
+\textbf{Tham số} & \textbf{Kiểu} & \textbf{Mặc định} & \textbf{Mô tả} \\
+\midrule
+\code{ao\_fast}       & int   & 7    & Chu kỳ SMA nhanh của AO \\
+\code{ao\_slow}       & int   & 30   & Chu kỳ SMA chậm của AO \\
+\code{swing\_period}  & int   & 7    & Bán kính cửa sổ xác định swing high/low \\
+\code{atr\_period}    & int   & 7    & Chu kỳ ATR Wilder \\
+\code{atr\_stop\_mult}& float & 3.0  & Hệ số nhân ATR cho trailing stop \\
+\code{min\_hold\_bars\_ao} & int & 20 & Số bar tối thiểu giữ lệnh trước khi trailing stop kích hoạt \\
+\code{ao\_pullback\_pct} & float & 0.003 & Mức tăng tối thiểu từ trigger để xác nhận pullback \\
+\code{ao\_drop\_pct}     & float & 0.002 & Mức giảm tối thiểu từ đỉnh pullback để vào lệnh \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Cơ chế Exit -- ATR Trailing Stop}
+
+Lệnh short/long mở bởi AO được quản lý bằng ATR trailing stop,
+\textbf{không} áp dụng cơ chế exit của luồng Regime.
+
+\subsection{ATR Trailing Stop (short)}
+
+\begin{align}
+\text{lo\_since}_t &= \min(\text{lo\_since}_{t-1},\; L_t) \\
+\text{trail}_t     &= \text{lo\_since}_t + \text{ATR}_t \times \text{atr\_stop\_mult}
+\end{align}
+
+Điều kiện exit: $C_t > \text{trail}_t$ \textbf{và} đã giữ lệnh $\geq$ \code{min\_hold\_bars\_ao} bars.
+
+Ý nghĩa: trailing stop đặt \textit{phía trên} giá thấp nhất kể từ khi vào lệnh,
+chỉ kết thúc khi giá phục hồi vượt ngưỡng đó.
+
+\subsection{ATR Trailing Stop (long)}
+
+\begin{align}
+\text{hi\_since}_t &= \max(\text{hi\_since}_{t-1},\; H_t) \\
+\text{trail}_t     &= \text{hi\_since}_t - \text{ATR}_t \times \text{atr\_stop\_mult}
+\end{align}
+
+Điều kiện exit: $C_t < \text{trail}_t$ \textbf{và} đã giữ lệnh $\geq 20$ bars.
+
+\section{Luồng xử lý tổng quát}
+
+\[
+X_t \;\rightarrow\;
+\begin{cases}
+\text{Voting regime pred} \;\rightarrow\; \text{Regime entries/exits} \\[4pt]
+\text{AO Twin-Peaks + MSB} \;\rightarrow\; \text{Pullback confirmation}
+  \;\rightarrow\; \text{ATR trailing exit}
+\end{cases}
+\;\rightarrow\; \text{pos}_t
+\]
+
+\begin{algorithm}[H]
+\caption{Regime\_ao\_strategy -- Luồng xử lý}
+\begin{algorithmic}[1]
+\Require DataFrame \code{data} với \code{regime\_pred}, OHLC, MFI, z-score
+\Ensure Cột \code{pos} $\in \{-1, 0, 1\}$
+\For{mỗi bar $t$}
+    \State Cập nhật AO peak/trough tại bar $t-1$
+    \If{Twin-Peaks Bearish} \code{bear\_armed = True} \EndIf
+    \If{Twin-Peaks Bullish} \code{bull\_armed = True} \EndIf
+    \State Cập nhật peak, trough, actual regime
+    \State \textbf{Exit logic:}
+    \If{pos == -1 và short\_by\_ao} ATR trailing stop (sau min\_hold\_bars\_ao) \EndIf
+    \If{pos == 1 và long\_by\_ao} ATR trailing stop (sau 20 bars) \EndIf
+    \If{pos == 1 (Regime long)} exit theo threshold / z-score / hold\_bar \EndIf
+    \If{pos == -1 (Regime short)} exit theo donchian / regime1 / MACD \EndIf
+    \State \textbf{Entry logic (chỉ khi pos == 0):}
+    \If{bear\_armed + MSB + prev\_long\_profit $<$ 0} chờ pullback, vào AO short \EndIf
+    \If{bull\_armed + MSB + prev\_short\_profit $<$ 0} chờ pullback, vào AO long \EndIf
+    \State Tiếp tục các điều kiện entry Regime gốc
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\section{Kết quả backtest In-Sample}
+
+Kết quả kiểm định trên tập In-Sample (2017--2023):
+
+\begin{center}
+\begin{tabular}{l r}
+\toprule
+\textbf{Chỉ số} & \textbf{Giá trị} \\
+\midrule
+Sharpe Ratio (config tốt nhất) & 3.61 \\
+Sharpe Ratio (config thứ hai)  & 3.41 \\
+Margin                          & 40.95 \\
+Maximum Drawdown (MDD)          & 92.7 (5.92\%) \\
+Total Profit                    & 3{,}679.7 \\
+Profit after fee                & 3{,}477.1 \\
+HitRate                         & 0.62 \\
+Profit per year                 & 572.2 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[H]
+    \centering
+    \IfFileExists{graphics/ao_regime_is.png}{%
+        \includegraphics[width=\textwidth]{graphics/ao_regime_is.png}%
+    }{%
+        \fbox{\parbox{0.9\textwidth}{\centering\vspace{2cm}
+        \textit{[Hình: Backtest IS -- regime\_ao\_strategy.\\
+        Lưu file dưới dạng \texttt{graphics/ao\_regime\_is.png}]}
+        \vspace{2cm}}}%
+    }
+    \caption{Kết quả backtest In-Sample của \code{regime\_ao\_strategy}.
+    \textit{Trên}: Đường PNL tích lũy -- đường xanh (Sharpe 3.61) và cam (Sharpe 3.41).
+    \textit{Dưới}: Đường Return tích lũy (cấu hình Sharpe 3.61),
+    tăng trưởng liên tục từ 1.0 lên $\sim$3.3 trong 6 năm.}
+    \label{fig:ao_regime_is}
+\end{figure}
+
+\subsection{Phân tích kết quả IS}
+
+\begin{itemize}
+    \item Đường PNL tăng trưởng ổn định từ 2017 đến cuối 2023,
+    đạt xấp xỉ \textbf{3{,}680 điểm PNL} (trước phí) và \textbf{3{,}477 điểm} sau phí.
+    \item \textbf{Sharpe Ratio 3.61} là mức cải thiện rõ rệt so với chiến lược
+    Regime thuần túy, cho thấy việc bổ sung AO Twin-Peaks
+    đã nâng cao chất lượng tín hiệu tổng thể.
+    \item Đường Return tích lũy tăng từ 1.0 lên $\sim$3.3 lần,
+    với độ dốc đều và ít gián đoạn lớn.
+    \item \textbf{HitRate 0.62}: hơn 62\% số lệnh có lãi,
+    phản ánh chất lượng lọc tốt của cả hai luồng tín hiệu.
+    \item \textbf{MDD 5.92\%}: mức drawdown tối đa thấp so với hiệu suất đạt được,
+    cho thấy rủi ro được kiểm soát hiệu quả nhờ ATR trailing stop.
+\end{itemize}
+
+
+\section{So sánh với các chiến lược trước}
+
+\begin{center}
+\begin{tabular}{l c c c}
+\toprule
+\textbf{Chiến lược} & \textbf{Sharpe IS} & \textbf{Sharpe OS} & \textbf{HitRate} \\
+\midrule
+% Regime thuần túy             & 3.41 & 2.12 & -- \\
+Regime -- Voting Ensemble    & 3.5 & -- & 0.65 \\
+\textbf{Regime + AO Twin-Peaks} & \textbf{3.61} & -- & 0.62 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Chiến lược \code{regime\_ao\_strategy} đạt Sharpe IS cao nhất trong các phiên bản đã thử nghiệm,
+nhờ tận dụng được các tín hiệu đảo chiều cục bộ mà tín hiệu regime đơn thuần bỏ lỡ.

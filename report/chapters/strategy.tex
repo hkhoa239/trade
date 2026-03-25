@@ -1,0 +1,539 @@
+
+\chapter{Chiến lược giao dịch \texttt{regime\_strategy\_2}}
+
+\section{Tổng quan}
+
+Chiến lược \texttt{regime\_strategy\_2} là một hệ thống giao dịch tự động kết hợp
+\textbf{regime prediction} từ mô hình HMM--XGBoost ensemble với nhiều lớp lọc
+kỹ thuật để tạo tín hiệu vào/ra lệnh. Chiến lược được thiết kế với triết lý
+bất đối xứng: tín hiệu \textbf{Long} đòi hỏi xác nhận từ regime model, trong
+khi tín hiệu \textbf{Short} được kích hoạt qua nhiều cơ chế kỹ thuật đa dạng.
+
+\begin{notebox}
+Chiến lược hỗ trợ ba trạng thái vị thế: \textbf{Long} ($pos = +1$),
+\textbf{Short} ($pos = -1$) và \textbf{Ngoài thị trường} ($pos = 0$).
+Tại mỗi thời điểm chỉ giữ một vị thế.
+\end{notebox}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Pipeline tổng thể}
+% ─────────────────────────────────────────────────────────────────────────────
+
+Hình~\ref{fig:strategy_pipeline} mô tả luồng xử lý tổng thể của chiến lược.
+
+\begin{figure}[H]
+\centering
+\scalebox{0.68}{
+\begin{tikzpicture}[
+    font=\small,
+    >=stealth,
+    node distance=0.55cm and 1.6cm,
+    % Styles
+    databox/.style={
+        rectangle, rounded corners=4pt,
+        draw=primaryColor, fill=primaryColor!8,
+        text width=3.2cm, align=center,
+        minimum height=0.9cm, inner sep=4pt
+    },
+    procbox/.style={
+        rectangle, rounded corners=4pt,
+        draw=accentColor, fill=accentColor!10,
+        text width=3.0cm, align=center,
+        minimum height=0.9cm, inner sep=4pt
+    },
+    decbox/.style={
+        diamond, aspect=2.5,
+        draw=goldAccent, fill=goldAccent!15,
+        text width=2.6cm, align=center,
+        inner sep=2pt
+    },
+    outbox/.style={
+        rectangle, rounded corners=6pt,
+        draw=successGreen, fill=successGreen!12,
+        text width=2.6cm, align=center,
+        minimum height=0.9cm, inner sep=4pt
+    },
+    shortbox/.style={
+        rectangle, rounded corners=6pt,
+        draw=dangerRed, fill=dangerRed!10,
+        text width=2.6cm, align=center,
+        minimum height=0.9cm, inner sep=4pt
+    },
+    risebox/.style={
+        rectangle, rounded corners=4pt,
+        draw=darkGray, fill=lightGray,
+        text width=3.0cm, align=center,
+        minimum height=0.9cm, inner sep=4pt
+    },
+    arr/.style={->, thick, color=darkGray},
+    arrG/.style={->, thick, color=successGreen},
+    arrR/.style={->, thick, color=dangerRed},
+    lbl/.style={font=\scriptsize, color=darkGray}
+]
+
+%% ── Column 1: Data & Indicators ──────────────────────────────────────────
+\node[databox] (raw)   {Dữ liệu OHLCV + \texttt{regime\_pred}};
+\node[procbox, below=of raw]  (indic) {Tính chỉ báo:\\Z-score, MACD,\\MFI, Donchian};
+\node[procbox, below=of indic](track) {Cập nhật trạng thái:\\Peak / Trough,\\Actual Regime,\\Regime-1 Block};
+
+\draw[arr] (raw)   -- (indic);
+\draw[arr] (indic) -- (track);
+
+%% ── Column 2: Decision ───────────────────────────────────────────────────
+\node[decbox, right=2.4cm of indic] (pos0) {\textbf{pos = 0?}};
+
+\draw[arr] (track.east) -- ++(0.8,0) |- (pos0.west)
+    node[lbl, pos=0.75, above]{state};
+
+%% ── Column 3 top: Long entries ───────────────────────────────────────────
+\node[outbox, right=2.2cm of pos0, yshift=2.2cm]  (le1) {Long chính:\\regime=1, z$\geq z_L$, MFI$> \theta_3$};
+\node[outbox, below=0.4cm of le1] (le2) {Long MACD:\\z$\leq z_S$, MACD/P$\leq$ ratio};
+\node[outbox, below=0.4cm of le2] (le3) {Long Golden Cross:\\z$\leq z_S$, MA cross up};
+
+%% ── Column 3 mid: Short entries ─────────────────────────────────────────
+\node[shortbox, below=0.7cm of le3] (se1) {Short Donchian:\\regime=1, breakout};
+\node[shortbox, below=0.4cm of se1] (se2) {Short z-MFI:\\z$\leq z_S$, MFI$< \theta_2$};
+\node[shortbox, below=0.4cm of se2] (se3) {Short Regime-1:\\regime=-1 xác nhận};
+\node[shortbox, below=0.4cm of se3] (se4) {Short Recovery:\\prev\_loss, bounce};
+
+\draw[arrG] (pos0.north) -- ++(0,0.4) -| (le1.west)  node[lbl, pos=0.3, above]{YES};
+\draw[arrG] (pos0.north) -- ++(0,0.4) -| (le2.west);
+\draw[arrG] (pos0.north) -- ++(0,0.4) -| (le3.west);
+\draw[arrR] (pos0.south) -- ++(0,-0.4) -| (se1.west) node[lbl, pos=0.3, below]{YES};
+\draw[arrR] (pos0.south) -- ++(0,-0.4) -| (se2.west);
+\draw[arrR] (pos0.south) -- ++(0,-0.4) -| (se3.west);
+\draw[arrR] (pos0.south) -- ++(0,-0.4) -| (se4.west);
+
+%% ── Column 4: Exit ───────────────────────────────────────────────────────
+\node[decbox, right=5.8cm of pos0, yshift=1.0cm] (pos1) {\textbf{pos = 1?}};
+\node[decbox, right=5.8cm of pos0, yshift=-1.5cm] (posm1) {\textbf{pos = -1?}};
+
+\node[risebox, right=2.0cm of pos1]  (exitL) {Thoát Long:\\TP / SL / Regime\\/ Z-exit};
+\node[risebox, right=2.0cm of posm1] (exitS) {Thoát Short:\\TP / SL / Hold\\/ MACD flip};
+
+\draw[arr] (pos0.east) -- node[lbl,above]{\scriptsize NO} (pos1.west);
+\draw[arr] (pos1.south) -- (posm1.north) node[lbl, right, midway]{\scriptsize NO};
+\draw[arr] (pos1.east)  -- (exitL.west)  node[lbl,above]{\scriptsize YES};
+\draw[arr] (posm1.east) -- (exitS.west)  node[lbl,above]{\scriptsize YES};
+
+%% ── Column 5: Risk / Expiry ──────────────────────────────────────────────
+\node[risebox, below=1.2cm of exitS] (expiry) {Đóng lệnh đáo hạn:\\14:45 \& ngày $\in \mathcal{E}$};
+
+\draw[arr] (exitL.south)  |- (expiry.east);
+\draw[arr] (exitS.south)  -- (expiry.north);
+
+%% ── Output ───────────────────────────────────────────────────────────────
+\node[databox, below=0.7cm of expiry] (out) {Cập nhật \texttt{pos[i]}\\$\rightarrow$ \texttt{df[`pos']}};
+\draw[arr] (expiry) -- (out);
+
+\end{tikzpicture}
+}
+\caption{Pipeline tổng thể của chiến lược \texttt{regime\_strategy\_2}.
+Mỗi nhánh entry được kích hoạt theo ưu tiên từ trên xuống (first-match).}
+\label{fig:strategy_pipeline}
+\end{figure}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Các chỉ báo kỹ thuật}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Z-score giá}
+
+Z-score đo mức độ lệch của giá so với trung bình dài hạn:
+
+\[
+z_t = \frac{P_t - \mu_t}{\sigma_t}, \quad
+\mu_t = \overline{P}_{t-L}^{t}, \quad
+\sigma_t = \mathrm{std}(P_{t-L}^{t})
+\]
+
+với lookback $L = 252$ (mặc định). Z-score được dùng để:
+\begin{itemize}
+    \item Xác định vùng \emph{overbought} ($z_t \geq z_{\text{long}}$) để vào Long trong bull regime,
+    \item Xác định vùng \emph{oversold} ($z_t \leq z_{\text{short}}$) để lọc cơ hội Long phản xu và Short.
+\end{itemize}
+
+\subsection{MACD}
+
+MACD được tính từ hai đường trung bình trượt ngắn và dài:
+
+\[
+\text{MACD}_t = \mathrm{MA}_{W_1}(P_t) - \mathrm{MA}_{W_2}(P_t),
+\quad W_1 < W_2
+\]
+
+với mặc định $W_1 = 10$, $W_2 = 20$ (tùy chỉnh được). MACD được dùng để:
+\begin{itemize}
+    \item Phát hiện momentum âm mạnh ($\text{MACD}/P \leq -0.03$) để vào Long phản xu,
+    \item Phát hiện Golden Cross (MA ngắn cắt lên MA dài) để vào Long,
+    \item Lật vị thế Short $\to$ Long khi $\text{MACD}/P \leq -0.02$.
+\end{itemize}
+
+\subsection{Money Flow Index (MFI)}
+
+MFI là chỉ báo dòng tiền được dùng với lookback 14 phiên. Trong chiến lược:
+
+\begin{itemize}
+    \item $\text{MFI}_t > \theta_3$: xác nhận dòng tiền tích cực, điều kiện vào Long chính,
+    \item $\text{MFI}_t < \theta_2$: xác nhận dòng tiền tiêu cực, điều kiện vào Short z-based.
+\end{itemize}
+
+\subsection{Donchian Channel}
+
+Kênh Donchian với cửa sổ $d$:
+
+\[
+\text{upper}_t = \max_{j=t-d}^{t-1} P_j, \qquad
+\text{lower}_t = \min_{j=t-d}^{t-1} P_j
+\]
+
+Sử dụng shift 1 thanh để tránh look-ahead bias. Được dùng để phát hiện
+breakout giá ra khỏi kênh giá ngắn hạn.
+
+\subsection{Peak \& Trough Tracking}
+
+Mỗi thanh cập nhật:
+\begin{align*}
+\text{peak}_t  &= \max(\text{peak}_{t-1},\; P_t) \\
+\text{trough}_t &= \min(\text{trough}_{t-1},\; P_t)
+\end{align*}
+
+\emph{Actual regime} swing-based được xác định:
+\begin{align*}
+\text{actual\_regime} &= -1 \quad \text{nếu } P_t \leq \text{peak}_t \times (1 - \delta_{\mathrm{swing}}) \\
+\text{actual\_regime} &= +1 \quad \text{nếu } P_t \geq \text{trough}_t \times (1 + \delta_{\mathrm{swing}})
+\end{align*}
+
+với $\delta_{\mathrm{swing}} = 0.05$.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Điều kiện vào lệnh (Entry Logic)}
+% ─────────────────────────────────────────────────────────────────────────────
+
+Tại mỗi thanh với $pos_t = 0$, chiến lược kiểm tra điều kiện theo thứ tự ưu tiên
+(first-match):
+
+\subsection{Các điều kiện vào Long ($pos = +1$)}
+
+\subsubsection{Long chính — Regime Bull + Z-score cao + MFI}
+
+\[
+r_t = 1 \;\wedge\; z_t \geq z_{\text{long}} \;\wedge\; \text{MFI}_t > \theta_3
+\]
+
+Đây là tín hiệu long có chất lượng cao nhất: thị trường trong bull regime,
+giá đang cao hơn trung bình dài hạn (momentum) và dòng tiền xác nhận.
+
+\subsubsection{Long phản xu — MACD momentum âm mạnh}
+
+\[
+z_t \leq z_{\text{short}} \;\wedge\; \frac{\text{MACD}_t}{P_t} \leq \rho_{\text{macd\_long}}
+\]
+
+Giá đã giảm sâu (z-score thấp) và MACD cho thấy xu hướng xuống cực mạnh
+$\Rightarrow$ phản xu kỳ vọng đảo chiều.
+
+\subsubsection{Long Golden Cross}
+
+\[
+z_t \leq z_{\text{short}} \;\wedge\; \text{MA\_short}_{t-1} \leq \text{MA\_long}_{t-1}
+\;\wedge\; \text{MA\_short}_t > \text{MA\_long}_t
+\;\wedge\; P_{t-2} > P_{t-1} \times c_{\text{gc}}
+\]
+
+Golden cross xảy ra đồng thời giá đang ở vùng thấp và có sự xác nhận giá.
+
+\subsection{Các điều kiện vào Short ($pos = -1$)}
+
+\subsubsection{Short Donchian — Breakout giá trong bull regime}
+
+\[
+r_t = 1 \;\wedge\; P_t > P_{\text{point}} \times d_{\text{break}}
+\;\wedge\; P_t > \text{peak}_t \times \rho_{\text{peak\_min}}
+\]
+
+Khi thị trường được dự đoán bull nhưng giá vượt quá xa điểm chuyển regime
+$\Rightarrow$ khả năng đảo chiều ngắn hạn.
+
+\subsubsection{Short khi regime chuyển sau Donchian Take-Profit}
+
+\[
+r_t = -1 \;\wedge\; i = \text{point} \;\wedge\; \texttt{take\_profit\_by\_donchian} = \text{True}
+\]
+
+\subsubsection{Short z-MFI — Oversold + MFI yếu}
+
+\[
+z_t \leq z_{\text{short}} \;\wedge\; \text{MFI}_t < \theta_2
+\]
+
+\subsubsection{Short Bear + Lower Donchian + Actual Bull}
+
+\[
+r_t = -1 \;\wedge\; P_t < \text{lower}_t
+\;\wedge\; \text{actual\_regime} = 1
+\;\wedge\; \text{prev\_long\_profit} > 0
+\]
+
+\subsubsection{Short Recovery — Bounce sau Long loss}
+
+\[
+\text{prev\_long\_profit} < 0 \;\wedge\; P_t > \text{upper}_t
+\;\wedge\; P_t > \text{trough}_t \times d_{\text{trough}}
+\;\wedge\; P_t > \text{lower}_t \times d_{\text{lower}}
+\]
+
+\subsubsection{Short Death Cross}
+
+\[
+\text{prev\_long\_profit} < 0
+\;\wedge\; \text{bars\_since\_peak} \leq b_{\text{max}}
+\;\wedge\; P_t > \text{peak}_t \times \rho_{\text{peak\_near}}
+\;\wedge\; \text{MA\_short}_{t-1} \geq \text{MA\_long}_{t-1}
+\;\wedge\; \text{MA\_short}_t < \text{MA\_long}_t
+\]
+
+\subsubsection{Short Regime-1 xác nhận (chính)}
+
+\[
+r_t = -1
+\;\wedge\; P_t > \text{regime1\_start\_price} \times c_{\text{confirm}}
+\]
+
+Khi regime chuyển từ $+1 \to -1$ nhưng giá vẫn cao hơn giá bắt đầu
+của block regime-1 trước đó (xác nhận đỉnh qua ngưỡng).
+
+\subsubsection{Short Regime-1 nhanh (fast)}
+
+\[
+r_t = -1
+\;\wedge\; \text{regime1\_bar\_count} \leq B_{\min}
+\;\wedge\; P_t > \text{regime1\_fast\_start\_price} \times c_{\text{fast}}
+\]
+
+Phiên bản nhanh: block regime-1 ngắn nhưng giá vượt ngưỡng nhanh.
+
+\subsubsection{Short tái vào sau lỗ Short lớn}
+
+\[
+\text{prev\_short\_profit} < -P_t \times 0.04 \;\wedge\; r_t = -1
+\]
+
+\[
+\text{prev\_short\_profit} < -P_t \times 0.02 \;\wedge\; r_t = -1
+\;\wedge\; P_t > \text{exit\_price} \times 0.99
+\]
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Điều kiện thoát lệnh (Exit Logic)}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Thoát Long ($pos = +1$)}
+
+Chiến lược phân biệt hai loại long:
+
+\subsubsection{Long phản xu (\texttt{long\_by\_short\_profit = True})}
+
+\begin{itemize}
+    \item Chốt lời: $P_t > P_{\text{entry}} \times (1 + 7\theta)$ và $|z_t| \leq z_{\text{exit}}$
+    \item Cắt lỗ thời gian: $\text{hold\_bar} \geq 120$
+\end{itemize}
+
+\subsubsection{Long chính (\texttt{long\_by\_short\_profit = False})}
+
+Xét theo thứ tự:
+
+\begin{enumerate}
+    \item $P_t > P_{\text{entry}} \times (1 + 10\theta)$ và $i - i_{\text{entry}} \leq 240$
+          $\Rightarrow$ lật sang Short
+    \item $r_t \neq 1$ và $|z_t| \leq z_{\text{exit}}$ và $P_t > P_{\text{entry}}(1+\theta)$
+          $\Rightarrow$ thoát về 0
+    \item $P_t > P_{\text{entry}} \times (1 + 7\theta)$ và $i - i_{\text{entry}} \leq 120$
+          $\Rightarrow$ lật sang Short
+    \item $r_t \neq 1$ và $P_t < P_{\text{entry}} \times (1 - \theta)$
+          $\Rightarrow$ dừng lỗ
+\end{enumerate}
+
+\subsection{Thoát Short ($pos = -1$)}
+
+Chiến lược phân biệt ba mode Short:
+
+\subsubsection{Short-V (\texttt{short\_by\_v})}
+
+Giới hạn chặt:
+\[
+P_t > P_{\text{entry}} \times 1.05 \quad\text{(cắt lỗ)}
+\qquad\text{hoặc}\qquad
+P_t < P_{\text{entry}} \times 0.93 \quad\text{(chốt lời)}
+\]
+
+\subsubsection{Short Donchian (\texttt{short\_by\_donchian})}
+
+\begin{itemize}
+    \item Chốt lời: $P_t > P_{\text{entry}}(1+\theta)$ và $|z_t| < z_{\text{donchian\_max}}$
+    \item Dừng lỗ: $P_t < P_{\text{entry}}(1 - \alpha_s \theta)$
+          $\Rightarrow$ bật flag \texttt{take\_profit\_by\_donchian}
+\end{itemize}
+
+\subsubsection{Short Regime-1 (\texttt{short\_by\_regime1})}
+
+\begin{itemize}
+    \item Chốt lời: $r_t = 1$ và $P_t < P_{\text{entry}}(1 - \beta_1 \theta)$
+    \item Dừng lỗ: $P_t > P_{\text{entry}}(1 + \gamma_1)$
+    \item Timeout: $\text{hold\_bar} \geq \text{max\_hold\_regime1}$
+\end{itemize}
+
+\subsubsection{Short thông thường}
+
+\begin{itemize}
+    \item Lật sang Long: $\text{MACD}_t / P_t \leq \rho_{\text{flip}}$
+    \item Dừng lỗ: $P_t > P_{\text{entry}}(1 + \theta)$
+    \item Chốt lời: $P_t < P_{\text{entry}}(1 - \alpha_s \theta)$
+\end{itemize}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Quản lý rủi ro}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Đóng lệnh trước ngày đáo hạn}
+
+Tất cả vị thế được buộc đóng tại 14:45 nếu ngày hiện tại thuộc tập
+ngày đáo hạn hợp đồng $\mathcal{E}$:
+
+\[
+t = 14{:}45 \;\wedge\; \text{date}(t) \in \mathcal{E} \;\Rightarrow\; pos = 0
+\]
+
+\subsection{Bảng tham số chính}
+
+\begin{table}[H]
+\centering
+\caption{Tổng hợp các tham số chiến lược và giá trị sử dụng}
+\label{tab:params}
+\small
+\begin{tabularx}{\textwidth}{@{}llXr@{}}
+\toprule
+\rowcolor{primaryColor!10}
+\textbf{Nhóm} & \textbf{Tham số} & \textbf{Ý nghĩa} & \textbf{Giá trị} \\
+\midrule
+MFI       & \texttt{t1}             & Ngưỡng MFI lookback                     & 0.75 \\
+          & \texttt{w1}             & Cửa sổ MFI                              & 14   \\
+          & \texttt{t2}             & Ngưỡng MFI vào Short (oversold)         & 13   \\
+          & \texttt{t3}             & Ngưỡng MFI vào Long (overbought)        & 81   \\
+\rowcolor{lightGray!40}
+Z-score   & \texttt{threshold}      & Ngưỡng lợi nhuận cơ sở $\theta$        & 0.01 \\
+\rowcolor{lightGray!40}
+          & \texttt{entry\_z\_long}  & Ngưỡng $z$ vào Long                    & 1.3  \\
+\rowcolor{lightGray!40}
+          & \texttt{entry\_z\_short} & Ngưỡng $z$ vào Short / Long bounce     & $-1.0$ \\
+\rowcolor{lightGray!40}
+          & \texttt{exit\_z\_long}   & Ngưỡng $|z|$ thoát Long               & 0.2 \\
+\rowcolor{lightGray!40}
+          & \texttt{lookback}        & Cửa sổ rolling Z-score                 & 252 \\
+\rowcolor{lightGray!40}
+          & \texttt{swing\_threshold}& Ngưỡng swing actual regime             & 0.05 \\
+Donchian  & \texttt{donchian\_window}      & Cửa sổ Donchian                  & 8    \\
+          & \texttt{donchian\_break\_pct} & Tỷ lệ breakout vào Short Donchian & 1.02 \\
+          & \texttt{donchian\_z\_max}     & $|z|$ tối đa để thoát Short Donchian & 0.4 \\
+\rowcolor{lightGray!40}
+Entry     & \texttt{peak\_min\_ratio}     & Tỷ lệ gần đỉnh Short Donchian    & 0.95 \\
+\rowcolor{lightGray!40}
+          & \texttt{macd\_long\_ratio}    & MACD/P vào Long bounce            & $-0.05$ \\
+\rowcolor{lightGray!40}
+          & \texttt{golden\_cross\_confirm}& Xác nhận giá Golden Cross        & 1.01 \\
+\rowcolor{lightGray!40}
+          & \texttt{trough\_break\_pct}   & Tỷ lệ bounce từ đáy vào Short    & 1.01 \\
+\rowcolor{lightGray!40}
+          & \texttt{lower\_break\_pct}    & Xác nhận breakout lower-band     & 1.02 \\
+\rowcolor{lightGray!40}
+          & \texttt{peak\_near\_ratio}    & Tỷ lệ gần đỉnh Death Cross       & 0.99 \\
+Exit      & \texttt{long\_tp\_mult}       & Hệ số TP Long bounce              & 1.5  \\
+          & \texttt{short\_sl\_mult}      & Hệ số SL Short                    & 1.2  \\
+\rowcolor{lightGray!40}
+Hold      & \texttt{max\_hold}            & Số bar giữ tối đa Short thường   & 12   \\
+\rowcolor{lightGray!40}
+Peak      & \texttt{bars\_since\_peak\_max}& Bar tối đa kể từ đỉnh gần       & 13   \\
+\bottomrule
+\end{tabularx}
+\normalsize
+\end{table}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Kết quả Backtest}
+% ─────────────────────────────────────────────────────────────────────────────
+
+Chiến lược được đánh giá trên hai tập dữ liệu: \textbf{toàn bộ dataset}
+và \textbf{tập test ngoài mẫu} (20\% cuối, không tham gia huấn luyện
+mô hình HMM--XGBoost).
+
+% ── All data ─────────────────────────────────────────────────────────────────
+\subsection{Kết quả trên toàn bộ dataset}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.0\textwidth]{graphics/backtest_all_data.png}
+    \caption{Đường PnL \texttt{regime\_strategy\_2} --- toàn bộ dataset}
+    \label{fig:pnl_all}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Hiệu suất trên toàn bộ dataset}
+\label{tab:bt_all}
+\begin{tabularx}{0.78\textwidth}{@{}Xr@{}}
+\toprule
+\rowcolor{primaryColor!10}
+\textbf{Chỉ số} & \textbf{Giá trị} \\
+\midrule
+Total Profit              & 4186.0 \\
+\rowcolor{lightGray!40}
+Profit after fee          & 3979.4 \\
+Return                    & 33\% \\
+\rowcolor{lightGray!40}
+Profit per year           & 522.29 \\
+Margin requirement        & 43.62 \\
+\rowcolor{lightGray!40}
+Maximum Drawdown (MDD)    & 94.9 \\
+MDD (\%)                  & 6.07\% \\
+\rowcolor{lightGray!40}
+Total trading quantity    & 440 \\
+Trading quantity per day  & 0.23 \\
+\rowcolor{lightGray!40}
+Profit per trade          & 9.04 \\
+Profit per day after fee  & 2.1 \\
+\rowcolor{lightGray!40}
+Hit Rate                  & 65\% \\
+Hit Rate per day          & 44\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\[
+\frac{\text{Return}}{\text{MDD}} = \frac{33\%}{6.07\%} \approx 5.44
+\]
+
+% ── Out-of-sample ────────────────────────────────────────────────────────────
+\subsection{Kết quả trên tập test ngoài mẫu (Out-of-Sample)}
+
+Để đánh giá khả năng tổng quát hóa, chiến lược được chạy riêng trên
+20\% dữ liệu cuối --- phần \emph{không} được dùng để huấn luyện mô hình
+HMM--XGBoost ensemble.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.0\textwidth]{graphics/backtest_out_sample.png}
+    \caption{Đường PnL \texttt{regime\_strategy\_2} --- tập test ngoài mẫu (20\%)}
+    \label{fig:pnl_oos}
+\end{figure}
+
+% ── Nhận xét ─────────────────────────────────────────────────────────────────
+% \subsection{Nhận xét}
+
+% \begin{itemize}
+%     \item Hit Rate 65\% (toàn dataset) phù hợp với thiết kế precision-first của chiến lược.
+%     \item Return/MDD $\approx 5.44$ là mức hiệu suất rủi ro tốt mà không cần đòn bẩy cao.
+%     \item Kết quả out-of-sample (Hình~\ref{fig:pnl_oos}) xác nhận chiến lược không bị overfit
+%           vào giai đoạn huấn luyện của mô hình regime.
+%     \item Không gian cải thiện: thoát lệnh động thay vì ngưỡng cố định;
+%           tối ưu hóa tham số per-regime.
+% \end{itemize}
